@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Vela</string>
+    <string name="wallpaper_description">Play a video as your live wallpaper. Open Vela to choose a video and adjust the loop.</string>
+</resources>

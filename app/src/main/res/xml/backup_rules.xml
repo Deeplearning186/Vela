@@ -1,0 +1,9 @@
+<data-extraction-rules>
+    <!-- The saved URIs are only valid on the device that granted access. -->
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>
