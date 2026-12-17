@@ -1,0 +1,41 @@
+name: Publish Vela 1.0.0 preview
+on:
+  push:
+    branches: ['release/v1.0.0']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Deeplearning186/Vela' && github.ref == 'refs/heads/release/v1.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the tested APK against its recorded SHA-256
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --header 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/Deeplearning186/Vela/git/blobs/2319e079ccaa170292540d02c9470c558d7c4f1e' \
+            --output Vela-1.0.0.apk
+          echo '2f56ba6dd7d47af8fc6213a0056ffae4dec22491f338eeed48c1570812f5a9b8  Vela-1.0.0.apk' > Vela-1.0.0.apk.sha256
+          sha256sum --check Vela-1.0.0.apk.sha256
+      - name: Publish the preview against the verified main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'VELA_NOTES'
+          Turn a local video into a silent, looping Android wallpaper. Trim the loop, adjust playback speed and framing, or try the included Moonrise animation.
+
+          **Install** — Download **Vela-1.0.0.apk** under Assets and open it on an Android 8.0 or newer device with live wallpaper support. This preview build is signed with an Android debug certificate for testing.
+
+          **If the wallpaper appears still** — Battery Saver pauses motion by default. To keep videos playing, turn off **Settings → Pause in Battery Saver** in Vela.
+
+          The 3840 × 2160 playback test used an Android 15 emulator. Actual 4K support depends on your device and video format. [Read the test report](https://github.com/Deeplearning186/Vela/blob/v1.0.0/REPORT.md).
+
+          **APK SHA-256**
+
+          `2f56ba6dd7d47af8fc6213a0056ffae4dec22491f338eeed48c1570812f5a9b8`
+          VELA_NOTES
+          gh release create v1.0.0 Vela-1.0.0.apk Vela-1.0.0.apk.sha256 \
+            --repo Deeplearning186/Vela --target 8c788f1d5834c0a64c9d2f4e0b9a2f72f11dc543 \
+            --prerelease --title 'Vela 1.0.0 · Android preview' --notes-file notes.md
