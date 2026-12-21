@@ -29,7 +29,7 @@ class VideoImporterTest {
     @Test
     fun nonPersistableSourceCanBePlayedAndForgottenWithoutDeletingOriginal() = runBlocking<Unit> {
         withVideo(write = { output ->
-            app.resources.openRawResource(R.raw.moonrise).use { it.copyTo(output) }
+            app.resources.openRawResource(R.raw.meadow).use { it.copyTo(output) }
         }) { uri, title ->
             val clip = importer.importVideo(uri)
             try {

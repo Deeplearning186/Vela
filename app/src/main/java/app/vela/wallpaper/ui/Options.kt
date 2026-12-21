@@ -39,6 +39,8 @@ private fun Settings(model: EditorModel, screens: () -> Unit) {
     Setting("Pause in Battery Saver", "Show a still frame while Android’s Battery Saver is on.",
         model.selection.settings.pauseOnSaver, model::batterySaver)
     Setting("Autoplay previews", "Play videos when you open them in Vela.", model.autoplay, model::autoplay)
+    Setting("Interface animations", "Animate the garden and editor controls. Wallpaper playback stays the same.",
+        model.motion, model::motion)
     if (model.active) {
         Spacer(Modifier.height(8.dp))
         ActionButton("Choose wallpaper screens", R.drawable.ic_wallpaper, primary = false, onClick = screens)

@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,11 +20,13 @@ class WallpaperStoreTest {
         override fun getApplicationContext(): Context = this
         override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences("test-store", mode)
     }
-    private val store = WallpaperStore(isolated)
+    private val store by lazy { WallpaperStore(isolated) }
     private val custom = Selection(Clip("content://docs/1", "Lake", 3840, 2160, 5_000),
         PlaybackSettings(speed = 0.75f, fit = true, look = Look.LAGOON, dim = 35)).withLoop(1500, 4000)
 
     @After fun cleanup() {
+        // Wait for queued apply() writes before deleting the file, including the migration flag.
+        assertTrue(app.getSharedPreferences("test-store", Context.MODE_PRIVATE).edit().clear().commit())
         app.deleteSharedPreferences("test-store")
     }
 
@@ -46,7 +50,7 @@ class WallpaperStoreTest {
         val legacy = """{"uri":"content://docs/1","title":"Lake","width":3840,"height":2160,"duration":5000}"""
         prefs.edit().putString("draft", legacy).apply()
         assertEquals(Selection(custom.clip), store.draft())
-        val unknown = org.json.JSONObject(legacy).put("look", "unknown").put("dim", 200)
+        val unknown = JSONObject(legacy).put("look", "unknown").put("dim", 200)
         prefs.edit().putString("draft", unknown.toString()).apply()
         assertEquals(Selection(custom.clip, PlaybackSettings(dim = MAX_DIM)), store.draft())
     }
@@ -63,35 +67,100 @@ class WallpaperStoreTest {
         assertFalse(store.library().first().settings.pauseOnSaver)
     }
 
-    @Test fun scenesKeepTheirOrderAndEditsWhenSwitchingClips() {
-        val scenes = store.library()
-        assertEquals(listOf("Meadow", "Moonrise", "Aurora", "Solstice"), scenes.map { it.clip.title })
-        val edit = scenes[1].copy(settings = PlaybackSettings(look = Look.EMBER, dim = 15))
-        store.edit(edit)
-        store.edit(custom)
-        store.edit(scenes.last())
+    @Test fun motionPreferenceIsIndependentOfPlayback() {
+        val before = store.current(false)
+        assertTrue(store.motion)
+        store.motion = false
         val reopened = WallpaperStore(isolated)
-        assertEquals(listOf(custom, scenes.first(), edit, scenes[2], scenes.last()), reopened.library())
-        assertEquals(scenes.last(), reopened.draft())
-        scenes.forEach { assertFalse(reopened.remove(it.clip, protectApplied = false)) }
+        assertFalse(reopened.motion)
+        assertTrue(reopened.autoplay)
+        assertEquals(before, reopened.current(false))
     }
 
-    @Test fun addingMeadowPreservesThePreviousWallpaperAndDraft() {
-        val moonrise = store.library().single { it.clip.title == "Moonrise" }
-        val active = moonrise.withLoop(1_000, 9_000)
-        val draft = active.copy(settings = active.settings.copy(dim = 25))
-        store.stage(active)
-        store.acceptPreview()
-        store.edit(draft)
-        val prefs = isolated.getSharedPreferences("vela", Context.MODE_PRIVATE)
-        val oldLibrary = org.json.JSONArray(prefs.getString("library", null))
-        oldLibrary.remove(0) // Simulate the pre-Meadow library.
-        prefs.edit().putString("library", oldLibrary.toString()).apply()
+    @Test fun meadowIsTheOnlyBundledSceneAndKeepsItsEdits() {
+        val meadow = store.library().single()
+        assertEquals("Meadow", meadow.clip.title)
+        val edit = meadow.copy(settings = PlaybackSettings(look = Look.EMBER, dim = 15))
+        store.edit(edit)
+        store.edit(custom)
         val reopened = WallpaperStore(isolated)
-        assertEquals(active, reopened.current(false))
-        assertEquals(draft, reopened.draft())
-        assertEquals(draft, reopened.library()[1])
-        assertEquals("Meadow", reopened.library().first().clip.title)
+        assertEquals(listOf(custom, edit), reopened.library())
+        assertEquals(custom, reopened.draft())
+        assertFalse(reopened.remove(meadow.clip, protectApplied = false))
+    }
+
+    private fun savedClip(title: String, uri: String = "android.resource://${app.packageName}/raw/${title.lowercase()}") =
+        JSONObject().put("uri", uri).put("title", title)
+            .put("width", 1080).put("height", 1920).put("duration", 8_000)
+
+    @Test fun upgradeRetiresBundledScenesButKeepsMatchingImportsAndMeadowEdits() {
+        val names = listOf("Moonrise", "Aurora", "Solstice")
+        val retired = names.map { savedClip(it) }
+        val imports = names.map { savedClip(it, "content://docs/${it.lowercase()}").put("dim", 30) }
+        val meadow = savedClip("Meadow").put("look", "EMBER").put("start", 1000).put("end", 4000)
+        val oldLibrary = imports + retired + meadow
+        val prefs = isolated.getSharedPreferences("vela", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("library", JSONArray(oldLibrary).toString())
+            .putStringSet("favorites", oldLibrary.map { it.getString("uri") }.toSet())
+            .putString("active", retired[0].toString())
+            .putString("draft", retired[1].toString())
+            .putString("pending", retired[2].toString())
+            .apply()
+
+        val edited = Selection(store.demo(), PlaybackSettings(look = Look.EMBER)).withLoop(1000, 4000)
+        val expected = imports.map {
+            Selection(Clip(it.getString("uri"), it.getString("title"), 1080, 1920, 8_000), PlaybackSettings(dim = 30))
+        } + edited
+        assertEquals(expected, store.library())
+        assertEquals(expected.map { it.clip.uri }.toSet(), store.favorites)
+        assertEquals(edited, store.draft())
+        assertEquals(Selection(store.demo()), store.current(false))
+        assertFalse(prefs.contains("pending"))
+        assertEquals(expected.size, JSONArray(prefs.getString("library", null)).length())
+        store.acceptPreview()
+        val reopened = WallpaperStore(isolated)
+        assertEquals(Selection(store.demo()), reopened.current(true))
+        assertEquals(expected, reopened.library())
+        assertEquals(edited, reopened.draft())
+    }
+
+    @Test fun upgradeFromBeforeMeadowKeepsActiveAndPendingImportsWhenDraftIsRetired() {
+        val active = savedClip("Aurora", "content://docs/aurora").put("speed", 0.75)
+        val pending = savedClip("Solstice", "file:///clips/solstice.mp4").put("dim", 20)
+        val retired = savedClip("Moonrise")
+        isolated.getSharedPreferences("vela", Context.MODE_PRIVATE).edit()
+            .putString("library", JSONArray(listOf(active, pending, retired)).toString())
+            .putString("active", active.toString())
+            .putString("pending", pending.toString())
+            .putString("draft", retired.toString())
+            .apply()
+
+        val library = store.library()
+        assertEquals(3, library.size)
+        assertEquals(Selection(store.demo()), store.draft())
+        assertEquals(library[0], store.current(false))
+        assertEquals(library[1], store.current(true))
+        store.acceptPreview()
+        assertEquals(library[1], store.current(false))
+    }
+
+    @Test fun upgradeKeepsAnImportedDraftAndClearsIncompleteRetiredSelections() {
+        val draft = savedClip("Moonrise", "content://docs/moonrise").put("dim", 25)
+        val retired = savedClip("Moonrise").apply { remove("duration") }
+        val prefs = isolated.getSharedPreferences("vela", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("library", JSONArray(listOf(draft, retired)).toString())
+            .putString("active", retired.toString())
+            .putString("pending", retired.toString())
+            .putString("draft", draft.toString())
+            .apply()
+
+        assertEquals("content://docs/moonrise", store.draft().clip.uri)
+        assertEquals(25, store.draft().settings.dim)
+        assertFalse(prefs.contains("active"))
+        assertFalse(prefs.contains("pending"))
+        assertEquals(Selection(store.demo()), store.current(false))
     }
 
     @Test fun builtInVideosMatchTheLibraryMetadata() {

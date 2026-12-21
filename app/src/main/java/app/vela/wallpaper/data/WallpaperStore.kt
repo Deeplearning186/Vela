@@ -8,16 +8,15 @@ import org.json.JSONObject
 /** One process hosts both the editor and the wallpaper engines. */
 class WallpaperStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("vela", Context.MODE_PRIVATE)
-    private val scenes = listOf(
-        Clip("android.resource://${context.packageName}/raw/meadow", "Meadow", 1080, 1920, 8_000L),
-        Clip("android.resource://${context.packageName}/raw/moonrise", "Moonrise", 1080, 1920, 10_000L),
-        Clip("android.resource://${context.packageName}/raw/aurora", "Aurora", 1080, 1920, 8_000L),
-        Clip("android.resource://${context.packageName}/raw/solstice", "Solstice", 1080, 1920, 8_000L),
-    )
+    private val meadow = Clip("android.resource://${context.packageName}/raw/meadow", "Meadow", 1080, 1920, 8_000L)
 
-    fun demo() = scenes.first()
+    init {
+        if (!prefs.getBoolean(RETIRED_SCENES_REMOVED, false)) removeRetiredScenes(context.packageName)
+    }
 
-    fun isBuiltIn(clip: Clip) = scenes.any { it.uri == clip.uri }
+    fun demo() = meadow
+
+    fun isBuiltIn(clip: Clip) = clip.uri == meadow.uri
 
     var favorites: Set<String>
         get() = prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toSet()
@@ -26,6 +25,10 @@ class WallpaperStore(context: Context) {
     var autoplay: Boolean
         get() = prefs.getBoolean("autoplay", true)
         set(value) { prefs.edit().putBoolean("autoplay", value).apply() }
+
+    var motion: Boolean
+        get() = prefs.getBoolean("motion", true)
+        set(value) { prefs.edit().putBoolean("motion", value).apply() }
 
     var pauseOnSaver: Boolean
         get() = prefs.getBoolean(SAVER, true)
@@ -39,13 +42,10 @@ class WallpaperStore(context: Context) {
     fun draft() = read(DRAFT) ?: current(false)
 
     fun library(): List<Selection> {
-        val items = runCatching { JSONArray(prefs.getString(LIBRARY, "[]")) }.getOrElse { JSONArray() }
+        val items = savedLibrary()
         val selections = (0 until items.length()).mapNotNull { index -> decode(items.optJSONObject(index)) }
-        // Merge newly bundled scenes into existing libraries without moving or resetting saved edits.
-        return selections.filterNot { isBuiltIn(it.clip) } + scenes.map { scene ->
-            val settings = selections.find { it.clip.uri == scene.uri }?.settings
-            Selection(scene, settings ?: PlaybackSettings(pauseOnSaver = pauseOnSaver))
-        }
+        val settings = selections.find { isBuiltIn(it.clip) }?.settings ?: PlaybackSettings(pauseOnSaver = pauseOnSaver)
+        return selections.filterNot { isBuiltIn(it.clip) } + Selection(meadow, settings)
     }
 
     fun edit(selection: Selection) {
@@ -95,9 +95,36 @@ class WallpaperStore(context: Context) {
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    private fun read(key: String): Selection? {
+    private fun savedLibrary() =
+        runCatching { JSONArray(prefs.getString(LIBRARY, "[]")) }.getOrElse { JSONArray() }
+
+    /** Match resource URIs exactly so imports with the same names keep all their edits. */
+    private fun removeRetiredScenes(packageName: String) {
+        val retired = listOf("moonrise", "aurora", "solstice").map { "android.resource://$packageName/raw/$it" }
+        val update = prefs.edit()
+        val items = savedLibrary()
+        val size = items.length()
+        for (index in size - 1 downTo 0) {
+            if (items.optJSONObject(index)?.optString("uri") in retired) items.remove(index)
+        }
+        if (items.length() != size) update.putString(LIBRARY, items.toString())
+        val savedFavorites = favorites
+        if (savedFavorites.any { it in retired }) update.putStringSet(FAVORITES, savedFavorites - retired)
+        if (savedSelection(PENDING)?.optString("uri") in retired) update.remove(PENDING)
+        // Use the default Meadow for playback. Keep any unapplied Meadow edits in the editor.
+        if (savedSelection(ACTIVE)?.optString("uri") in retired) update.remove(ACTIVE)
+        if (savedSelection(DRAFT)?.optString("uri") in retired) {
+            val restored = library().first { isBuiltIn(it.clip) }
+            update.putString(DRAFT, restored.json().toString())
+        }
+        update.putBoolean(RETIRED_SCENES_REMOVED, true).apply()
+    }
+
+    private fun read(key: String) = decode(savedSelection(key))
+
+    private fun savedSelection(key: String): JSONObject? {
         val raw = prefs.getString(key, null) ?: return null
-        return decode(runCatching { JSONObject(raw) }.getOrNull())
+        return runCatching { JSONObject(raw) }.getOrNull()
     }
 
     private fun decode(value: JSONObject?): Selection? {
@@ -139,5 +166,6 @@ class WallpaperStore(context: Context) {
         const val ACTIVE = "active"
         const val PENDING = "pending"
         const val SAVER = "pauseOnSaver"
+        const val RETIRED_SCENES_REMOVED = "retiredScenesRemoved"
     }
 }

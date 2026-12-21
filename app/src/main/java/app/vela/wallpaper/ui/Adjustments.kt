@@ -2,6 +2,7 @@ package app.vela.wallpaper.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +44,8 @@ internal fun Adjustments(
         EditTool.LOOKS -> "Color looks" to settings.copy(look = Look.ORIGINAL)
         EditTool.DIM -> "Dim wallpaper" to settings.copy(dim = 0)
     }
-    Column(Modifier.fillMaxWidth().heightIn(min = if (small) 270.dp else 322.dp)
-        .padding(vertical = if (small) 10.dp else 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxWidth().heightIn(min = panelHeight(small))
+        .padding(vertical = if (small) 6.dp else 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 23.sp,
                 letterSpacing = (-0.45).sp)
@@ -95,7 +96,7 @@ internal fun Adjustments(
                 Hint("Darken the video to make icons and text easier to read.")
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp),
+        Row(Modifier.fillMaxWidth().padding(top = if (small) 6.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(1f)) {
                 ActionButton("Cancel", null, primary = false, height = 52) { finish(false) }
@@ -119,8 +120,10 @@ private fun LookOptions(
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Look.entries.forEach { look ->
             val selected = settings.look == look
+            val source = remember { MutableInteractionSource() }
             Column(
-                Modifier.width(width).selectable(selected, role = Role.RadioButton) {
+                Modifier.width(width).pressFeedback(source)
+                    .selectable(selected, source, ripple(), role = Role.RadioButton) {
                     change(settings.copy(look = look))
                 },
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -145,19 +148,20 @@ private fun Hint(text: String) {
 @Composable
 private fun RowScope.Choice(label: String, selected: Boolean, icon: Int? = null, select: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    val tint = if (selected) Cream else Ink
+    val source = remember { MutableInteractionSource() }
+    val foreground = tint(if (selected) Cream else Ink)
     Row(
         Modifier.weight(1f).heightIn(min = if (icon != null) 64.dp else 52.dp)
-            .clip(shape).background(if (selected) Accent else Panel)
-            .border(1.dp, if (selected) Accent else Hairline, shape)
-            .selectable(selected, role = Role.RadioButton, onClick = select),
+            .pressFeedback(source).clip(shape).background(tint(if (selected) Accent else Panel))
+            .border(1.dp, tint(if (selected) Accent else Hairline), shape)
+            .selectable(selected, source, ripple(), role = Role.RadioButton, onClick = select),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Glyph(icon, tint = tint)
+            Glyph(icon, tint = foreground)
             Spacer(Modifier.width(8.dp))
         }
-        Text(label, color = tint, fontSize = if (icon != null) 15.sp else 13.sp,
+        Text(label, color = foreground, fontSize = if (icon != null) 15.sp else 13.sp,
             textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
     }
 }
@@ -184,8 +188,7 @@ private fun Trim(selection: Selection, change: (PlaybackSettings) -> Unit) {
         }, onValueChangeFinished = {
             change(selection.withLoop(range.start.roundToLong(), range.endInclusive.roundToLong()).settings)
         }, enabled = duration > 1_000, valueRange = 0f..duration.toFloat())
-        Hint(if (duration <= 1_000) "Videos up to one second play in full."
-            else "Drag either handle to set a loop of at least one second.")
+        Hint(if (duration <= 1_000) "This clip plays in full." else "Drag to trim. Minimum 1s.")
     }
 }
 

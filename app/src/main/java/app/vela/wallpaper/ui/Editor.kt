@@ -2,7 +2,10 @@ package app.vela.wallpaper.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +42,11 @@ internal enum class Sheet(val title: String) { LIBRARY("My wallpapers"), SETTING
 
 @Composable
 fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: () -> Unit) {
+    EditorMotion(model.motion) { Workspace(model, choose, apply, screens) }
+}
+
+@Composable
+private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: () -> Unit) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
     val window = LocalActivity.current?.window
@@ -71,26 +81,32 @@ fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: (
         }
     }
     val actions: @Composable (Boolean) -> Unit = { small ->
-        val tool = model.tool
-        if (tool != null) {
-            Adjustments(tool, selection, model.importer, model::adjust, model::finish, small)
-        } else {
-            Tools(selection, small, model::begin)
-            SceneStrip(model, small) { sheet = Sheet.LIBRARY }
-            Spacer(Modifier.height(if (small) 12.dp else 18.dp))
-            val applied = model.active && model.applied == selection
-            ActionButton(
-                when {
-                    applied -> "Change screens"
-                    model.active -> "Update wallpaper"
-                    else -> "Set wallpaper"
-                },
-                R.drawable.ic_wallpaper,
-                enabled = preview.ready && preview.error == null,
-                height = if (small) 50 else 56,
-                onClick = if (applied) screens else apply,
-            )
-            Spacer(Modifier.height(if (small) 12.dp else 18.dp))
+        EditorPanel(model.tool) { tool ->
+            if (tool != null) {
+                Adjustments(tool, selection, model.importer, model::adjust, model::finish, small)
+            } else {
+                Column {
+                    Tools(selection, small, model::begin)
+                    Spacer(Modifier.height(if (small) 8.dp else 12.dp))
+                    LibraryCard(model, small, sheet == null && !model.loading && model.tool == null) {
+                        sheet = Sheet.LIBRARY
+                    }
+                    Spacer(Modifier.height(if (small) 12.dp else 18.dp))
+                    val applied = model.active && model.applied == selection
+                    ActionButton(
+                        when {
+                            applied -> "Change screens"
+                            model.active -> "Update wallpaper"
+                            else -> "Set wallpaper"
+                        },
+                        R.drawable.ic_wallpaper,
+                        enabled = preview.ready && preview.error == null,
+                        height = if (small) 50 else 56,
+                        onClick = if (applied) screens else apply,
+                    )
+                    Spacer(Modifier.height(if (small) 12.dp else 18.dp))
+                }
+            }
         }
     }
 
@@ -122,8 +138,7 @@ fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: (
                     ) {
                         header(small)
                         // Keep the video steady when opening a tool. On short windows allow scrolling.
-                        val chrome = if (small) 56.dp + 76.dp + 42.dp + 78.dp + 74.dp
-                            else 70.dp + 84.dp + 48.dp + 98.dp + 92.dp
+                        val chrome = (if (small) 56.dp else 70.dp) + panelHeight(small)
                         video(Modifier.fillMaxWidth().height((available - chrome).coerceAtLeast(232.dp)))
                         actions(small)
                     }
@@ -155,12 +170,41 @@ fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: (
     }
 }
 
+// Keep the player out of AnimatedContent so a panel change never creates a second decoder.
+internal fun panelHeight(small: Boolean) = if (small) 76.dp + 8.dp + 88.dp + 74.dp
+    else 84.dp + 12.dp + 108.dp + 92.dp
+
+@Composable
+private fun EditorPanel(tool: EditTool?, content: @Composable (EditTool?) -> Unit) {
+    if (!LocalMotion.current) {
+        content(tool)
+        return
+    }
+    AnimatedContent(tool, transitionSpec = {
+        val direction = if (targetState == null) -1 else 1
+        (fadeIn(tween(175, 65)) + slideInHorizontally(tween(265, easing = LinearOutSlowInEasing)) {
+            direction * it / 7
+        }) togetherWith (fadeOut(tween(115)) + slideOutHorizontally(tween(140)) { -direction * it / 9 })
+    }, label = "Editing tools") { content(it) }
+}
+
 @Composable
 private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: () -> Unit, settings: () -> Unit) {
     Row(Modifier.height(if (small) 56.dp else 70.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_mark), null, Modifier.requiredSize(70.dp))
+            val motion = LocalMotion.current
+            val sway = remember { Animatable(0f) }
+            LaunchedEffect(motion) {
+                if (motion) {
+                    sway.snapTo(-14f)
+                    sway.animateTo(0f, spring(dampingRatio = .36f, stiffness = 130f))
+                } else sway.snapTo(0f)
+            }
+            Image(painterResource(R.drawable.ic_mark), null, Modifier.requiredSize(70.dp).graphicsLayer {
+                transformOrigin = TransformOrigin(.5f, .72f)
+                rotationZ = sway.value
+            })
         }
         Spacer(Modifier.width(7.dp))
         Text("Vela", fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = if (tight) 25.sp else 32.sp,
@@ -201,18 +245,18 @@ private fun Tools(selection: Selection, small: Boolean, edit: (EditTool) -> Unit
         Tool(R.drawable.ic_looks, "Looks", settings.look != Look.ORIGINAL, settings.look.title) { edit(EditTool.LOOKS) }
         Tool(R.drawable.ic_dim, "Dim", settings.dim != 0, "${settings.dim}%") { edit(EditTool.DIM) }
     }
-    HorizontalDivider(color = Hairline)
 }
 
 @Composable
 private fun RowScope.Tool(icon: Int, label: String, edited: Boolean, value: String, click: () -> Unit) {
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-        .clickable(role = Role.Button, onClick = click).semantics { stateDescription = value }
+    val source = remember { MutableInteractionSource() }
+    Column(Modifier.weight(1f).pressFeedback(source, .87f).clip(RoundedCornerShape(14.dp))
+        .clickable(source, ripple(), role = Role.Button, onClick = click).semantics { stateDescription = value }
         .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(37.dp).background(if (edited) Accent else Raised, CircleShape),
+        Box(Modifier.size(37.dp).background(tint(if (edited) Accent else Raised), CircleShape),
             contentAlignment = Alignment.Center) {
-            Glyph(icon, size = 22, tint = if (edited) Cream else Ink)
+            Glyph(icon, size = 22, tint = tint(if (edited) Cream else Ink))
         }
         Text(label, fontSize = if (LocalDensity.current.fontScale > 1.2f) 12.sp else 13.sp,
             fontWeight = if (edited) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (edited) Accent else Ink)

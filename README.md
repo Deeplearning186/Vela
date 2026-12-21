@@ -1,16 +1,20 @@
 # Vela
 
-Vela turns a video on your phone into a silent, looping Android live wallpaper. The new **Meadow** wallpaper opens on a sunlit cottage with falling leaves, swallows and a curl of chimney smoke. You can also choose **Moonrise**, **Aurora** or **Solstice**. All four animations work offline.
+Vela turns a video on your phone into a silent, looping Android live wallpaper. Start with **Meadow**, an offline scene of swallows and windblown leaves around a hillside cottage, or import a video of your own.
 
-[**Download Vela 1.2.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v1.2.0/Vela-1.2.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v1.2.0) · [Test report](REPORT.md)
+[**Download Vela 1.3.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v1.3.0/Vela-1.3.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v1.3.0) · [Test report](REPORT.md)
 
-Version **1.2.0** introduces a light woodland theme with forest green controls and warm cream backgrounds. This preview uses the same Android debug certificate as version 1.0.0. It requires Android 8.0 or later and a device that supports live wallpapers.
+In **1.3.0**, a ginger cat naps among the daisies on the new **My library** card. Tap a heart for a burst of color, or switch between tools while the video stays in place. Turn off **Settings → Interface animations** for a still garden and instant control changes. This setting leaves video playback alone.
 
-<img src="docs/vela.png" alt="Vela showing Meadow and the four built-in wallpapers" width="300"> <img src="docs/looks.png" alt="The color editor with five live looks" width="300">
+**Upgrading from an earlier version** preserves your imported videos, their edits and favorites. Meadow is now the only bundled wallpaper. If your wallpaper or draft used Moonrise, Aurora or Solstice, it switches to Meadow. Videos you imported with those names stay in your library.
+
+This preview uses the same Android debug certificate as version 1.0.0. It requires Android 8.0 or later and a device that supports live wallpapers.
+
+<img src="docs/vela.png" alt="Meadow in the editor above the illustrated garden library card" width="300"> <img src="docs/looks.png" alt="The color editor with five live looks" width="300">
 
 ## Use Vela
 
-1. Tap a scene under **Wallpapers** or use **Import** to choose a video from your phone. Tap the heart to save a favorite. **View all** opens the library, where you can search by name or filter by favorites and imports.
+1. Tap **Import** to choose a video from your phone. Tap the heart to save a favorite. Open **My library** to switch videos, search by name or filter by favorites and imports.
 2. Choose **Trim** to set the loop, **Frame** to crop or fit the video, or **Speed** to adjust playback from 0.5× to 2×. The preview shows how long a loop will take at the selected speed.
 3. Try a color preset under **Looks**. Use **Dim** to darken the video by up to 70% for easier reading. **Done** saves an edit for that video. **Cancel** discards it. The undo arrow reverses your last saved edit before you switch videos.
 4. Expand the preview to see the screen’s aspect ratio. Tap **Show clock** to check legibility and tap the video to hide the controls. The clock is a preview overlay. Your phone controls the actual lock screen.
@@ -49,7 +53,7 @@ GitHub Actions builds a debug APK and runs lint and JVM tests on pushes and pull
 - [Editor and settings](app/src/main/java/app/vela/wallpaper/ui)
 - [Video import and saved selections](app/src/main/java/app/vela/wallpaper/data)
 - [Wallpaper engine and player](app/src/main/java/app/vela/wallpaper/engine)
-- Original animation renderers for [Meadow](tools/artwork/meadow.py), [Moonrise](tools/artwork/moonrise.py), [Aurora](tools/artwork/aurora.py) and [Solstice](tools/artwork/solstice.py) with optional regeneration instructions
+- [Meadow animation renderer](tools/artwork/meadow.py) and [animated library illustration](app/src/main/java/app/vela/wallpaper/ui/Garden.kt)
 - [Meadow painting and animation notes](tools/artwork/meadow.md)
 - [Fraunces font license](app/src/main/assets/licenses/Fraunces-OFL.txt) from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/fraunces)
 - [Manrope font license](app/src/main/assets/licenses/Manrope-OFL.txt) from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/manrope)

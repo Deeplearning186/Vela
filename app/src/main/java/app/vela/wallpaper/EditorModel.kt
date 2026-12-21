@@ -43,6 +43,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var genericChooser = false
     var autoplay by mutableStateOf(store.autoplay)
         private set
+    var motion by mutableStateOf(store.motion)
+        private set
     var loading by mutableStateOf(false)
         private set
     private var opening: Job? = null
@@ -105,6 +107,11 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun autoplay(enabled: Boolean) {
         store.autoplay = enabled
         autoplay = enabled
+    }
+
+    fun motion(enabled: Boolean) {
+        store.motion = enabled
+        motion = enabled
     }
 
     fun batterySaver(enabled: Boolean) {

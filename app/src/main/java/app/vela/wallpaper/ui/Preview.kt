@@ -151,79 +151,85 @@ fun Preview(
                 Text(error, fontSize = 15.sp, textAlign = TextAlign.Center)
                 TextButton({ state.retry++ }) { Text("Try again") }
             }
-        } else if (full && clock) {
-            ClockOverlay(Modifier.align(Alignment.TopCenter).safeDrawingPadding()
-                .padding(top = if (maxHeight < 500.dp) 52.dp else maxHeight * .12f), maxHeight < 500.dp)
         }
         if (full) {
+            val short = maxHeight < 500.dp
+            Reveal(clock && error == null, Modifier.align(Alignment.TopCenter).safeDrawingPadding()
+                .padding(top = if (short) 52.dp else maxHeight * .12f)) {
+                ClockOverlay(Modifier, short)
+            }
             Spacer(Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
                 .background(Brush.verticalGradient(listOf(Glass, Color.Transparent))))
         }
-        if (controls) {
-            if (error == null) {
-                Spacer(Modifier.fillMaxWidth().fillMaxHeight(if (compact) .58f else .4f)
-                    .align(Alignment.BottomCenter).background(Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0x800E261E), Color(0xEF071E18)),
-                    )))
-            }
-            Row(
-                overlays.align(Alignment.TopCenter).fillMaxWidth()
-                    .padding(start = inset - 4.dp, end = inset - 10.dp, top = inset - 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (full && error == null) {
-                    Row(Modifier.clip(CircleShape).background(if (clock) Cream else Glass)
-                        .clickable(role = Role.Button) { clock = !clock }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Glyph(R.drawable.ic_clock, size = 18, tint = if (clock) Ink else Cream)
-                        Text(if (clock) "Hide clock" else "Show clock", fontSize = 14.sp,
-                            color = if (clock) Ink else Cream, fontWeight = FontWeight.Bold)
-                    }
-                } else if (!full && error == null) {
-                    Row(
-                        Modifier.background(Glass, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Spacer(Modifier.size(7.dp).background(if (state.playing) Color(0xFFC7F29D) else Sunlight, CircleShape))
-                        Text(if (state.playing) "LIVE" else "PAUSED", color = Cream, fontSize = 11.sp,
-                            letterSpacing = 1.1.sp, fontWeight = FontWeight.ExtraBold)
-                    }
+        Reveal(controls) {
+            Box(Modifier.fillMaxSize()) {
+                if (error == null) {
+                    Spacer(Modifier.fillMaxWidth().fillMaxHeight(if (compact) .58f else .4f)
+                        .align(Alignment.BottomCenter).background(Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(0x800E261E), Color(0xEF071E18)),
+                        )))
                 }
-                Spacer(Modifier.weight(1f))
-                if (!full) FavoriteButton(favorite, overlay = true, onClick = onFavorite)
-                RoundButton(
-                    if (full) R.drawable.ic_close else R.drawable.ic_expand,
-                    if (full) "Close preview" else "Full screen preview", Glass, 38, 21, tint = Cream, onClick = onExpand,
-                )
-            }
-            if (error == null) {
-                Column(overlays.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = inset).padding(bottom = if (compact) 0.dp else 2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(
-                                selection.clip.title, fontSize = if (compact) 25.sp else 32.sp,
-                                fontFamily = DisplayFace, fontWeight = FontWeight.Bold, color = Cream,
-                                letterSpacing = (-0.85).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            if (this@BoxWithConstraints.maxHeight >= 215.dp) {
-                                Spacer(Modifier.height(3.dp))
-                                val time = selection.playTimeMs
-                                val resolution = if (this@BoxWithConstraints.maxWidth < 277.dp * LocalDensity.current.fontScale) ""
-                                    else "${selection.clip.width} × ${selection.clip.height}   •   "
-                                Text("${resolution}${durationText(time, time % 1000 != 0L)} loop", color = Cream,
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    overlays.align(Alignment.TopCenter).fillMaxWidth()
+                        .padding(start = inset - 4.dp, end = inset - 10.dp, top = inset - 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (full && error == null) {
+                        Row(Modifier.clip(CircleShape).background(tint(if (clock) Cream else Glass))
+                            .clickable(role = Role.Button) { clock = !clock }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Glyph(R.drawable.ic_clock, size = 18, tint = if (clock) Ink else Cream)
+                            Text(if (clock) "Hide clock" else "Show clock", fontSize = 14.sp,
+                                color = if (clock) Ink else Cream, fontWeight = FontWeight.Bold)
+                        }
+                    } else if (!full && error == null) {
+                        Row(
+                            Modifier.background(Glass, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Spacer(Modifier.size(7.dp).background(tint(if (state.playing) Color(0xFFC7F29D) else Sunlight), CircleShape))
+                            Swap(state.playing) {
+                                Text(if (it) "LIVE" else "PAUSED", color = Cream, fontSize = 11.sp,
+                                    letterSpacing = 1.1.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
-                        RoundButton(
-                            if (state.playing) R.drawable.ic_pause else R.drawable.ic_play,
-                            if (state.playing) "Pause preview" else "Play preview",
-                            Cream, 46, 23, tint = Ink,
-                        ) { state.playing = !state.playing }
                     }
-                    Scrubber(state, selection.lengthMs)
+                    Spacer(Modifier.weight(1f))
+                    if (!full) FavoriteButton(favorite, overlay = true, onClick = onFavorite)
+                    RoundButton(
+                        if (full) R.drawable.ic_close else R.drawable.ic_expand,
+                        if (full) "Close preview" else "Full screen preview", Glass, 38, 21, tint = Cream, onClick = onExpand,
+                    )
+                }
+                if (error == null) {
+                    Column(overlays.align(Alignment.BottomCenter).fillMaxWidth()
+                        .padding(horizontal = inset).padding(bottom = if (compact) 0.dp else 2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    selection.clip.title, fontSize = if (compact) 25.sp else 32.sp,
+                                    fontFamily = DisplayFace, fontWeight = FontWeight.Bold, color = Cream,
+                                    letterSpacing = (-0.85).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (this@BoxWithConstraints.maxHeight >= 215.dp) {
+                                    Spacer(Modifier.height(3.dp))
+                                    val time = selection.playTimeMs
+                                    val resolution = if (this@BoxWithConstraints.maxWidth < 277.dp * LocalDensity.current.fontScale) ""
+                                        else "${selection.clip.width} × ${selection.clip.height}   •   "
+                                    Text("${resolution}${durationText(time, time % 1000 != 0L)} loop", color = Cream,
+                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            RoundButton(
+                                if (state.playing) R.drawable.ic_pause else R.drawable.ic_play,
+                                if (state.playing) "Pause preview" else "Play preview",
+                                Cream, 46, 23, tint = Ink,
+                            ) { state.playing = !state.playing }
+                        }
+                        Scrubber(state, selection.lengthMs)
+                    }
                 }
             }
         }

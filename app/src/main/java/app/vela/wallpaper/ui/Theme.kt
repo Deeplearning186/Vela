@@ -5,11 +5,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,9 +106,11 @@ fun RoundButton(
     tint: Color = Ink,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+    val source = remember { MutableInteractionSource() }
+    IconButton(onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).pressFeedback(source, .84f),
+        interactionSource = source) {
         Box(Modifier.size(size.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(icon, description, iconSize, tint)
+            Swap(icon) { Glyph(it, description, iconSize, tint) }
         }
     }
 }
@@ -128,9 +132,11 @@ fun ActionButton(
     val fill = if (enabled && primary)
         Modifier.background(Brush.horizontalGradient(listOf(Accent, Color(0xFF1F533B))))
     else Modifier.background(Raised)
+    val source = remember { MutableInteractionSource() }
+    val press = Modifier.pressFeedback(source, .97f)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = height.dp).clip(CircleShape)
-            .then(fill).clickable(enabled, role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = height.dp).then(press).clip(CircleShape)
+            .then(fill).clickable(source, ripple(), enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         // Keep decorative leaves clear of long labels, including with large accessibility fonts.
@@ -154,11 +160,11 @@ fun ActionButton(
     }
 }
 
-/** Shared outline for the scene strip and color swatches. */
+@Composable
 internal fun Modifier.selectionFrame(selected: Boolean, radius: Int = 18): Modifier {
     val outer = RoundedCornerShape(radius.dp)
     return clip(outer)
-        .then(if (selected) Modifier.border(2.dp, Accent, outer) else Modifier)
+        .border(2.dp, tint(if (selected) Accent else Color.Transparent), outer)
         .padding(4.dp)
         .clip(RoundedCornerShape((radius - 4).dp))
         .background(Raised)
