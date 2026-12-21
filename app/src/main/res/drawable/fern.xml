@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp" android:height="56dp" android:viewportWidth="76" android:viewportHeight="56">
+    <!-- A trailing branch, clipped at the edge of the wallpaper button. -->
+    <path android:strokeColor="#ADCB95" android:strokeWidth="1.15" android:strokeLineCap="round"
+        android:pathData="M-4,50 Q12,36 30,32 C39,30 47,24 54,17 M23,34 Q28,27 30,21 M37,30 Q41,31 49,32"/>
+    <path android:fillColor="#98BF80" android:pathData="M16,37 Q2,34 3,20 Q16,24 16,37 Z M31,22 Q26,15 35,7 Q39,14 31,22 Z M52,19 Q53,9 66,9 Q62,19 52,19 Z"/>
+    <path android:fillColor="#6C9F6D" android:pathData="M24,34 Q11,30 16,11 Q28,18 24,34 Z M40,28 Q36,16 46,11 Q49,23 40,28 Z M19,37 Q23,50 40,45 Q33,33 19,37 Z M50,31 Q57,23 71,29 Q63,36 50,31 Z"/>
+    <path android:fillColor="#AED08B" android:pathData="M3,45 Q7,39 19,43 Q14,50 3,45 Z M44,31 Q54,30 59,41 Q46,40 44,31 Z"/>
+    <path android:fillColor="#F1C873" android:pathData="M29,27 Q28,24 25,23 Q28,22 29,19 Q30,22 33,23 Q30,24 29,27 Z M65,18 a1.6,1.6 0,1 0,0,3.2 a1.6,1.6 0,1 0,0,-3.2 M41,38 a1.4,1.4 0,1 0,0,2.8 a1.4,1.4 0,1 0,0,-2.8"/>
+</vector>

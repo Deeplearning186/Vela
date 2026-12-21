@@ -1,5 +1,7 @@
 package app.vela.wallpaper.data
 
+import kotlin.math.roundToLong
+
 data class Clip(
     val uri: String,
     val title: String,
@@ -15,11 +17,14 @@ data class PlaybackSettings(
     val pauseOnSaver: Boolean = true,
     val startMs: Long = 0L,
     val endMs: Long = 0L, // Zero follows the end of the file.
+    val look: Look = Look.ORIGINAL,
+    val dim: Int = 0,
 )
 
 data class Selection(val clip: Clip, val settings: PlaybackSettings = PlaybackSettings()) {
     val endMs get() = settings.endMs.takeIf { it > 0 } ?: clip.durationMs
     val lengthMs get() = endMs - settings.startMs
+    val playTimeMs get() = (lengthMs / settings.speed.toDouble()).roundToLong()
     val trimmed get() = lengthMs < clip.durationMs
 
     fun withLoop(start: Long, end: Long): Selection {

@@ -1,30 +1,42 @@
 package app.vela.wallpaper.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vela.wallpaper.R
 
-val Background = Color(0xFF101014)
-val Panel = Color(0xFF1D1D24)
-val Raised = Color(0xFF292932)
-val Accent = Color(0xFFCABAFF)
-val Ink = Color(0xFF241A42)
-val White = Color(0xFFF7F6FB)
-val Soft = Color(0xFFB0AEBD)
-val Glass = Color(0x66201B30)
+val Background = Color(0xFFF7F8ED)
+val Panel = Color(0xFFFCFCF4)
+val Raised = Color(0xFFE2ECD9)
+val Accent = Color(0xFF2C6446)
+val Ink = Color(0xFF1C402F)
+val Soft = Color(0xFF536B58)
+val Cream = Color(0xFFFFFCED)
+val Glass = Color(0xA6193026)
+val Hairline = Color(0x302C5438)
+val Sunlight = Color(0xFFFFDB83)
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun manrope(weight: FontWeight) = Font(
@@ -38,23 +50,47 @@ val Typeface = FontFamily(
     manrope(FontWeight.Bold), manrope(FontWeight.ExtraBold),
 )
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val DisplayFace = FontFamily(
+    Font(
+        R.font.fraunces, weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(675), FontVariation.Setting("opsz", 48f), FontVariation.Setting("SOFT", 60f),
+        ),
+    ),
+)
+
+private val MeadowColors = lightColorScheme(
+    primary = Accent, onPrimary = Cream, primaryContainer = Raised, onPrimaryContainer = Ink,
+    secondary = Soft, onSecondary = Cream, secondaryContainer = Raised, onSecondaryContainer = Ink,
+    tertiary = Color(0xFF925022), onTertiary = Cream,
+    background = Background, onBackground = Ink, surface = Panel, onSurface = Ink,
+    surfaceVariant = Raised, onSurfaceVariant = Soft, surfaceTint = Accent,
+    surfaceContainerLowest = Panel, surfaceContainerLow = Background,
+    surfaceContainer = Background, surfaceContainerHigh = Color(0xFFEAF0DE), surfaceContainerHighest = Raised,
+    outline = Color(0xFF70856A), outlineVariant = Color(0xFFBDCEB3),
+    inverseSurface = Ink, inverseOnSurface = Cream, inversePrimary = Sunlight,
+)
+
 @Composable
 fun VelaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent, onPrimary = Ink, background = Background, surface = Panel,
-            onBackground = White, onSurface = White, onSurfaceVariant = Soft,
-            surfaceContainerHighest = Raised, secondary = Accent, onSecondary = Ink,
+        colorScheme = MeadowColors,
+        typography = Typography(
+            bodyLarge = TextStyle(fontFamily = Typeface, fontSize = 16.sp, lineHeight = 23.sp),
+            bodyMedium = TextStyle(fontFamily = Typeface, fontSize = 14.sp, lineHeight = 20.sp),
+            labelLarge = TextStyle(fontFamily = Typeface, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            headlineSmall = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 24.sp),
         ),
     ) {
-        ProvideTextStyle(TextStyle(fontFamily = Typeface, fontWeight = FontWeight.Medium, color = White)) {
+        ProvideTextStyle(TextStyle(fontFamily = Typeface, fontWeight = FontWeight.Medium, color = Ink)) {
             content()
         }
     }
 }
 
 @Composable
-fun Glyph(@DrawableRes icon: Int, description: String? = null, size: Int = 22, tint: Color = White) {
+fun Glyph(@DrawableRes icon: Int, description: String? = null, size: Int = 22, tint: Color = Ink) {
     Icon(painterResource(icon), description, Modifier.size(size.dp), tint = tint)
 }
 
@@ -65,11 +101,12 @@ fun RoundButton(
     fill: Color = Color.Transparent,
     size: Int = 40,
     iconSize: Int = 22,
+    tint: Color = Ink,
     onClick: () -> Unit,
 ) {
     IconButton(onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
         Box(Modifier.size(size.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(icon, description, iconSize)
+            Glyph(icon, description, iconSize, tint)
         }
     }
 }
@@ -77,24 +114,52 @@ fun RoundButton(
 @Composable
 fun ActionButton(
     label: String,
-    @DrawableRes icon: Int,
+    @DrawableRes icon: Int?,
     primary: Boolean = true,
     enabled: Boolean = true,
     height: Int = 56,
     onClick: () -> Unit,
 ) {
-    val tint = if (primary) Ink else White
-    Button(
-        onClick, Modifier.fillMaxWidth().height(height.dp), enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) Accent else Color(0xFF24242C),
-            contentColor = tint,
-        ),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-    ) {
-        Glyph(icon, size = 22, tint = LocalContentColor.current)
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = LocalContentColor.current, fontFamily = Typeface, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.25).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val tint = when {
+        !enabled -> Soft
+        primary -> Cream
+        else -> Ink
     }
+    val fill = if (enabled && primary)
+        Modifier.background(Brush.horizontalGradient(listOf(Accent, Color(0xFF1F533B))))
+    else Modifier.background(Raised)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().heightIn(min = height.dp).clip(CircleShape)
+            .then(fill).clickable(enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Keep decorative leaves clear of long labels, including with large accessibility fonts.
+        if (enabled && primary && icon == R.drawable.ic_wallpaper) {
+            val labelWidth = 50.dp + 9.dp * label.length * LocalDensity.current.fontScale
+            val room = ((maxWidth - labelWidth) / 2).coerceAtMost(76.dp)
+            if (room >= 36.dp) {
+                val fern = painterResource(R.drawable.fern)
+                Image(fern, null, Modifier.align(Alignment.CenterStart).size(room, height.dp))
+                Image(fern, null, Modifier.align(Alignment.CenterEnd).size(room, height.dp).scale(-1f, 1f))
+            }
+        }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Glyph(icon, size = 22, tint = tint)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(label, color = tint, fontFamily = Typeface, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.35).sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Shared outline for the scene strip and color swatches. */
+internal fun Modifier.selectionFrame(selected: Boolean, radius: Int = 18): Modifier {
+    val outer = RoundedCornerShape(radius.dp)
+    return clip(outer)
+        .then(if (selected) Modifier.border(2.dp, Accent, outer) else Modifier)
+        .padding(4.dp)
+        .clip(RoundedCornerShape((radius - 4).dp))
+        .background(Raised)
 }

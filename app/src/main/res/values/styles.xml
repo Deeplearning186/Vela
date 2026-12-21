@@ -1,8 +1,10 @@
 <resources>
-    <style name="Theme.Vela" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#101014</item>
-        <item name="android:colorAccent">#CEBDFF</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:navigationBarColor">#101014</item>
+    <color name="paper">#F7F8ED</color>
+    <color name="fern">#2C6446</color>
+    <style name="Theme.Vela" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/fern</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/paper</item>
     </style>
 </resources>

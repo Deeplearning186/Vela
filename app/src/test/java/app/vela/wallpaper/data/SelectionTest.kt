@@ -29,4 +29,12 @@ class SelectionTest {
         assertEquals("1×", speedText(1f))
         assertEquals("0.75×", speedText(0.75f))
     }
+
+    @Test
+    fun playbackTimeReflectsBothTrimAndSpeed() {
+        val loop = video.withLoop(1_000, 4_000)
+        assertEquals(3_000L, loop.lengthMs)
+        assertEquals(6_000L, loop.copy(settings = loop.settings.copy(speed = .5f)).playTimeMs)
+        assertEquals(2_400L, loop.copy(settings = loop.settings.copy(speed = 1.25f)).playTimeMs)
+    }
 }

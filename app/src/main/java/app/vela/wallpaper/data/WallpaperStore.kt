@@ -8,9 +8,20 @@ import org.json.JSONObject
 /** One process hosts both the editor and the wallpaper engines. */
 class WallpaperStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("vela", Context.MODE_PRIVATE)
-    private val demoUri = "android.resource://${context.packageName}/raw/moonrise"
+    private val scenes = listOf(
+        Clip("android.resource://${context.packageName}/raw/meadow", "Meadow", 1080, 1920, 8_000L),
+        Clip("android.resource://${context.packageName}/raw/moonrise", "Moonrise", 1080, 1920, 10_000L),
+        Clip("android.resource://${context.packageName}/raw/aurora", "Aurora", 1080, 1920, 8_000L),
+        Clip("android.resource://${context.packageName}/raw/solstice", "Solstice", 1080, 1920, 8_000L),
+    )
 
-    fun demo() = Clip(demoUri, "Moonrise", 1080, 1920, 10_000L)
+    fun demo() = scenes.first()
+
+    fun isBuiltIn(clip: Clip) = scenes.any { it.uri == clip.uri }
+
+    var favorites: Set<String>
+        get() = prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toSet()
+        set(value) { prefs.edit().putStringSet(FAVORITES, value).apply() }
 
     var autoplay: Boolean
         get() = prefs.getBoolean("autoplay", true)
@@ -30,12 +41,17 @@ class WallpaperStore(context: Context) {
     fun library(): List<Selection> {
         val items = runCatching { JSONArray(prefs.getString(LIBRARY, "[]")) }.getOrElse { JSONArray() }
         val selections = (0 until items.length()).mapNotNull { index -> decode(items.optJSONObject(index)) }
-        return if (selections.any { it.clip.uri == demoUri }) selections
-        else selections + Selection(demo(), PlaybackSettings(pauseOnSaver = pauseOnSaver))
+        // Merge newly bundled scenes into existing libraries without moving or resetting saved edits.
+        return selections.filterNot { isBuiltIn(it.clip) } + scenes.map { scene ->
+            val settings = selections.find { it.clip.uri == scene.uri }?.settings
+            Selection(scene, settings ?: PlaybackSettings(pauseOnSaver = pauseOnSaver))
+        }
     }
 
     fun edit(selection: Selection) {
-        val updated = listOf(selection) + library().filterNot { it.clip.uri == selection.clip.uri }
+        val updated = library().toMutableList()
+        val index = updated.indexOfFirst { it.clip.uri == selection.clip.uri }
+        if (index == -1) updated.add(0, selection) else updated[index] = selection
         prefs.edit().putString(DRAFT, selection.json().toString())
             .putString(LIBRARY, serialize(updated)).apply()
     }
@@ -43,11 +59,17 @@ class WallpaperStore(context: Context) {
     /** Only remove a library item once no staged or active selection points to it. */
     fun remove(clip: Clip, protectApplied: Boolean = true): Boolean {
         val applied = read(ACTIVE)?.clip?.uri == clip.uri
-        if (clip.uri == demoUri || read(PENDING)?.clip?.uri == clip.uri || (applied && protectApplied)) return false
+        if (isBuiltIn(clip) || read(PENDING)?.clip?.uri == clip.uri || (applied && protectApplied)) return false
         val remaining = library().filterNot { it.clip.uri == clip.uri }
         val update = prefs.edit().putString(LIBRARY, serialize(remaining))
+            .putStringSet(FAVORITES, favorites - clip.uri)
         if (applied) update.remove(ACTIVE)
-        if (draft().clip.uri == clip.uri) update.remove(DRAFT)
+        if (draft().clip.uri == clip.uri) {
+            val fallback = if (applied) demo() else current(false).clip
+            val restored = remaining.find { it.clip.uri == fallback.uri }
+            if (restored == null) update.remove(DRAFT)
+            else update.putString(DRAFT, restored.json().toString())
+        }
         update.apply()
         return true
     }
@@ -90,6 +112,8 @@ class WallpaperStore(context: Context) {
                 speed = value.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2f),
                 fit = value.optBoolean("fit"),
                 pauseOnSaver = pauseOnSaver,
+                look = Look.entries.firstOrNull { it.name == value.optString("look") } ?: Look.ORIGINAL,
+                dim = value.optInt("dim").coerceIn(0, MAX_DIM),
             )
             Selection(clip, settings).withLoop(
                 value.optLong("start"), value.optLong("end").takeIf { it > 0 } ?: clip.durationMs,
@@ -106,9 +130,11 @@ class WallpaperStore(context: Context) {
         .put("duration", clip.durationMs).put("rotation", clip.rotation)
         .put("speed", settings.speed.toDouble()).put("fit", settings.fit)
         .put("start", settings.startMs).put("end", settings.endMs)
+        .put("look", settings.look.name).put("dim", settings.dim)
 
     private companion object {
         const val LIBRARY = "library"
+        const val FAVORITES = "favorites"
         const val DRAFT = "draft"
         const val ACTIVE = "active"
         const val PENDING = "pending"

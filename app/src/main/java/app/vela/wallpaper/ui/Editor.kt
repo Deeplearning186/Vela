@@ -1,83 +1,132 @@
 package app.vela.wallpaper.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.view.WindowCompat
+import app.vela.wallpaper.EditTool
 import app.vela.wallpaper.EditorModel
 import app.vela.wallpaper.R
+import app.vela.wallpaper.data.Look
 import app.vela.wallpaper.data.Selection
+import app.vela.wallpaper.data.durationText
 import app.vela.wallpaper.data.speedText
 
-internal enum class Sheet(val title: String) {
-    LIBRARY("My videos"), SETTINGS("Settings"), TRIM("Trim loop"),
-    FIT("Framing"), SPEED("Playback speed"),
-}
+internal enum class Sheet(val title: String) { LIBRARY("My wallpapers"), SETTINGS("Settings") }
 
 @Composable
 fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: () -> Unit) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
-    val selection = model.selection
-    val settings = selection.settings
-    val preview = remember(selection.clip.uri, settings.startMs, settings.endMs) { PreviewState(model.autoplay) }
+    val window = LocalActivity.current?.window
+    DisposableEffect(window, full) {
+        // Full-screen videos use light icons over their own scrim.
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.isAppearanceLightStatusBars = !full
+        bars?.isAppearanceLightNavigationBars = !full
+        onDispose {
+            bars?.isAppearanceLightStatusBars = true
+            bars?.isAppearanceLightNavigationBars = true
+        }
+    }
+    val selection = model.adjustment ?: model.selection
+    val preview = remember(selection.clip.uri) { PreviewState(model.autoplay) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(model) { model.messages.collect { snack.showSnackbar(it) } }
-    BackHandler(full) { full = false }
+    BackHandler(model.tool != null || full) {
+        if (full) full = false else model.finish(false)
+    }
 
-    val open: (Sheet) -> Unit = { sheet = it }
     val video: @Composable (Modifier) -> Unit = { modifier ->
-        Preview(selection, preview, full, sheet != null || model.loading, { full = !full }, modifier)
+        Preview(selection, preview, full, sheet != null || model.loading,
+            favorite = selection.clip.uri in model.favorites,
+            onFavorite = { model.toggleFavorite(selection.clip) },
+            onExpand = { full = !full }, modifier = modifier)
+    }
+    val header: @Composable (Boolean) -> Unit = { small ->
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val tight = maxWidth < 280.dp * LocalDensity.current.fontScale
+            Header(model, small, tight, choose) { sheet = Sheet.SETTINGS }
+        }
     }
     val actions: @Composable (Boolean) -> Unit = { small ->
-        Actions(selection, preview.ready && preview.error == null, model.active, small, open, choose, apply)
+        val tool = model.tool
+        if (tool != null) {
+            Adjustments(tool, selection, model.importer, model::adjust, model::finish, small)
+        } else {
+            Tools(selection, small, model::begin)
+            SceneStrip(model, small) { sheet = Sheet.LIBRARY }
+            Spacer(Modifier.height(if (small) 12.dp else 18.dp))
+            val applied = model.active && model.applied == selection
+            ActionButton(
+                when {
+                    applied -> "Change screens"
+                    model.active -> "Update wallpaper"
+                    else -> "Set wallpaper"
+                },
+                R.drawable.ic_wallpaper,
+                enabled = preview.ready && preview.error == null,
+                height = if (small) 50 else 56,
+                onClick = if (applied) screens else apply,
+            )
+            Spacer(Modifier.height(if (small) 12.dp else 18.dp))
+        }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
-        val wide = maxWidth > 620.dp && (maxWidth > maxHeight || maxWidth > 850.dp)
-        when {
-            full -> video(Modifier.fillMaxSize())
-            wide -> Row(Modifier.safeDrawingPadding().fillMaxSize().padding(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                video(Modifier.weight(1f).fillMaxHeight())
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.Center) {
-                    Header(open, true)
-                    Spacer(Modifier.height(12.dp))
-                    actions(this@BoxWithConstraints.maxHeight < 460.dp)
-                }
-            }
-            else -> {
-                val small = maxHeight < 730.dp
-                Column(
-                    Modifier.safeDrawingPadding().align(Alignment.Center)
-                        .widthIn(max = 550.dp).fillMaxSize().padding(horizontal = if (small) 16.dp else 20.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    val insets = WindowInsets.safeDrawing.asPaddingValues()
-                    val available = this@BoxWithConstraints.maxHeight - insets.calculateTopPadding() - insets.calculateBottomPadding()
-                    val header = if (small) 60.dp else 76.dp
-                    val bottom = if (small) 194.dp else 226.dp
-                    Header(open, small)
-                    video(Modifier.fillMaxWidth().height((available - header - bottom).coerceAtLeast(215.dp)))
-                    actions(small)
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        listOf(Background, Color(0xFFF8F8EB), Color(0xFFECF2E2)),
+    ))) {
+        if (full) {
+            video(Modifier.fillMaxSize())
+        } else {
+            BoxWithConstraints(Modifier.safeDrawingPadding().fillMaxSize()) {
+                val wide = maxWidth >= 600.dp && (maxWidth > maxHeight || maxWidth > 850.dp)
+                val small = maxHeight < 715.dp
+                if (wide) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        video(Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center) {
+                            header(small)
+                            actions(small)
+                        }
+                    }
+                } else {
+                    val available = maxHeight
+                    Column(
+                        Modifier.align(Alignment.Center).widthIn(max = 560.dp).fillMaxSize()
+                            .padding(horizontal = if (small) 16.dp else 20.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        header(small)
+                        // Keep the video steady when opening a tool. On short windows allow scrolling.
+                        val chrome = if (small) 56.dp + 76.dp + 42.dp + 78.dp + 74.dp
+                            else 70.dp + 84.dp + 48.dp + 98.dp + 92.dp
+                        video(Modifier.fillMaxWidth().height((available - chrome).coerceAtLeast(232.dp)))
+                        actions(small)
+                    }
                 }
             }
         }
@@ -107,59 +156,65 @@ fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: (
 }
 
 @Composable
-private fun Header(open: (Sheet) -> Unit, small: Boolean) {
-    Row(Modifier.height(if (small) 60.dp else 76.dp).fillMaxWidth(),
+private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: () -> Unit, settings: () -> Unit) {
+    Row(Modifier.height(if (small) 56.dp else 70.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_mark), null, Modifier.requiredSize(72.dp))
+            Image(painterResource(R.drawable.ic_mark), null, Modifier.requiredSize(70.dp))
         }
         Spacer(Modifier.width(7.dp))
-        Text("Vela", fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, letterSpacing = (-1.1).sp)
+        Text("Vela", fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = if (tight) 25.sp else 32.sp,
+            letterSpacing = (-1.3).sp, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        RoundButton(R.drawable.ic_library, "My videos", iconSize = 24) { open(Sheet.LIBRARY) }
-        RoundButton(R.drawable.ic_settings, "Settings", iconSize = 24) { open(Sheet.SETTINGS) }
+        if (model.tool == null) {
+            if (model.previous != null) {
+                RoundButton(R.drawable.ic_undo, "Undo last edit", iconSize = 21, onClick = model::undo)
+            }
+            if (tight && model.previous != null) {
+                RoundButton(R.drawable.ic_plus, "Import video", Raised, 38, 22, tint = Accent, onClick = choose)
+            } else Row(Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClick = choose).semantics { contentDescription = "Import video" },
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.background(Raised, CircleShape)
+                    .padding(start = 11.dp, end = 15.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(R.drawable.ic_plus, size = 18)
+                    Text("Import", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            RoundButton(R.drawable.ic_settings, "Settings", Raised, 38, 22, onClick = settings)
+        } else {
+            Text("Editing", color = Soft, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
-private fun Actions(
-    selection: Selection,
-    enabled: Boolean,
-    active: Boolean,
-    small: Boolean,
-    open: (Sheet) -> Unit,
-    choose: () -> Unit,
-    apply: () -> Unit,
-) {
-    val height = if (small) 50 else 56
+private fun Tools(selection: Selection, small: Boolean, edit: (EditTool) -> Unit) {
     val settings = selection.settings
-    Row(Modifier.fillMaxWidth().height(if (small) 68.dp else 80.dp),
+    Row(Modifier.fillMaxWidth().height(if (small) 76.dp else 84.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_trim, "Trim", selection.trimmed) { open(Sheet.TRIM) }
-        DividerLine()
-        Tool(if (settings.fit) R.drawable.ic_fit else R.drawable.ic_crop,
-            if (settings.fit) "Fit" else "Fill", settings.fit) { open(Sheet.FIT) }
-        DividerLine()
-        Tool(R.drawable.ic_speed, speedText(settings.speed), settings.speed != 1f) { open(Sheet.SPEED) }
+        Tool(R.drawable.ic_trim, "Trim", selection.trimmed, durationText(selection.lengthMs, true)) { edit(EditTool.TRIM) }
+        Tool(R.drawable.ic_crop, "Frame", settings.fit, if (settings.fit) "Fit" else "Fill") { edit(EditTool.FRAME) }
+        Tool(R.drawable.ic_speed, "Speed", settings.speed != 1f, speedText(settings.speed)) { edit(EditTool.SPEED) }
+        Tool(R.drawable.ic_looks, "Looks", settings.look != Look.ORIGINAL, settings.look.title) { edit(EditTool.LOOKS) }
+        Tool(R.drawable.ic_dim, "Dim", settings.dim != 0, "${settings.dim}%") { edit(EditTool.DIM) }
     }
-    ActionButton(if (active) "Update wallpaper" else "Set wallpaper", R.drawable.ic_wallpaper,
-        enabled = enabled, height = height, onClick = apply)
-    Spacer(Modifier.height(if (small) 10.dp else 12.dp))
-    ActionButton("Choose video", R.drawable.ic_add, primary = false, height = height, onClick = choose)
-    Spacer(Modifier.height(if (small) 16.dp else 22.dp))
+    HorizontalDivider(color = Hairline)
 }
 
 @Composable
-private fun DividerLine() {
-    Spacer(Modifier.width(1.dp).height(20.dp).background(Color(0xFF35343C)))
-}
-
-@Composable
-private fun RowScope.Tool(icon: Int, label: String, edited: Boolean, click: () -> Unit) {
-    Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = click),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, size = 21, tint = if (edited) Accent else Soft)
-        Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (edited) Accent else White)
+private fun RowScope.Tool(icon: Int, label: String, edited: Boolean, value: String, click: () -> Unit) {
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+        .clickable(role = Role.Button, onClick = click).semantics { stateDescription = value }
+        .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(37.dp).background(if (edited) Accent else Raised, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Glyph(icon, size = 22, tint = if (edited) Cream else Ink)
+        }
+        Text(label, fontSize = if (LocalDensity.current.fontScale > 1.2f) 12.sp else 13.sp,
+            fontWeight = if (edited) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (edited) Accent else Ink)
     }
 }

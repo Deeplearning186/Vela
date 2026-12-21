@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vela.wallpaper.data.Clip
+import app.vela.wallpaper.data.PlaybackSettings
 import app.vela.wallpaper.data.Selection
 import app.vela.wallpaper.data.VideoImporter
 import app.vela.wallpaper.data.WallpaperStore
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class EditTool { TRIM, FRAME, SPEED, LOOKS, DIM }
+
 class EditorModel(app: Application) : AndroidViewModel(app) {
     val store = WallpaperStore(app)
     val importer = VideoImporter(app)
@@ -26,7 +29,17 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var library by mutableStateOf(store.library())
         private set
+    var favorites by mutableStateOf(store.favorites)
+        private set
+    var tool by mutableStateOf<EditTool?>(null)
+        private set
+    var adjustment by mutableStateOf<Selection?>(null)
+        private set
+    var previous by mutableStateOf<Selection?>(null)
+        private set
     var active by mutableStateOf(false)
+    var applied by mutableStateOf(store.current(false))
+        private set
     var genericChooser = false
     var autoplay by mutableStateOf(store.autoplay)
         private set
@@ -56,7 +69,34 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelOpen() { opening?.cancel() }
 
+    // A tool previews its changes before either the saved draft or the wallpaper changes.
+    fun begin(tool: EditTool) {
+        this.tool = tool
+        adjustment = selection
+    }
+
+    fun adjust(settings: PlaybackSettings) {
+        adjustment = selection.copy(settings = settings)
+    }
+
+    fun finish(save: Boolean) {
+        if (save) adjustment?.let { if (it != selection) edit(it) }
+        tool = null
+        adjustment = null
+    }
+
+    fun undo() {
+        previous?.let { edit(it) }
+        previous = null
+    }
+
+    fun toggleFavorite(clip: Clip) {
+        favorites = if (clip.uri in favorites) favorites - clip.uri else favorites + clip.uri
+        store.favorites = favorites
+    }
+
     fun edit(next: Selection) {
+        previous = selection.takeIf { it.clip == next.clip && it.settings != next.settings }
         selection = next.copy(settings = next.settings.copy(pauseOnSaver = store.pauseOnSaver))
         store.edit(selection)
         library = store.library()
@@ -69,12 +109,14 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun batterySaver(enabled: Boolean) {
         store.pauseOnSaver = enabled
+        applied = store.current(false)
         selection = store.draft()
         library = store.library()
     }
 
     fun accept() {
         store.acceptPreview()
+        applied = store.current(false)
         message(if (active) "Wallpaper updated" else "Wallpaper set")
         active = true
     }
@@ -86,6 +128,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         }
         selection = store.draft()
         library = store.library()
+        favorites = store.favorites
+        applied = store.current(false)
+        if (previous?.clip == clip) previous = null
         viewModelScope.launch { withContext(Dispatchers.IO) { importer.forget(clip) } }
     }
 }

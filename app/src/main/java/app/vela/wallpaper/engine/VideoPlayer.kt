@@ -6,6 +6,7 @@ import android.util.Size
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -13,11 +14,13 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbMatrix
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import app.vela.wallpaper.data.Clip
+import app.vela.wallpaper.data.Look
 import app.vela.wallpaper.data.PlaybackSettings
 
 /** Pass the actual wallpaper surface size, or null for a self-scaling TextureView. */
@@ -42,9 +45,10 @@ fun createVideoPlayer(
         .setTargetBufferBytes(16 * 1024 * 1024)
         .build()
 
-    // MediaCodec's direct crop can mishandle quarter-turn metadata. Only opt into the
-    // extra GPU pass for those files and letterboxing. TextureView has its own matrix.
-    val needsPresentation = wallpaperSize != null && (settings.fit || clip.rotation % 180 != 0)
+    // Preserve the direct codec path for ordinary Fill. The editor applies its own
+    // transform and color filter so that dragging the dim slider never restarts playback.
+    val adjustColor = settings.look != Look.ORIGINAL || settings.dim != 0
+    val needsPresentation = wallpaperSize != null && (settings.fit || clip.rotation % 180 != 0 || adjustColor)
     val scaling = if (wallpaperSize != null && !needsPresentation) {
         C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
     } else {
@@ -68,8 +72,16 @@ fun createVideoPlayer(
             else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             // Letterboxing a 4K landscape source to a portrait aspect alone would specify
             // an 8K+ output height. Bound the render target to the actual surface.
-            val effect = Presentation.createForWidthAndHeight(wallpaperSize.width, wallpaperSize.height, layout)
-            player.setVideoEffects(listOf(effect))
+            val effects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(wallpaperSize.width, wallpaperSize.height, layout),
+            )
+            if (adjustColor) {
+                // Media3 combines both matrices in one shader. Allocate once per player.
+                val sdr = settings.look.glMatrix(settings.dim, hdr = false)
+                val hdr = settings.look.glMatrix(settings.dim, hdr = true)
+                effects.add(RgbMatrix { _, useHdr -> if (useHdr) hdr else sdr })
+            }
+            player.setVideoEffects(effects)
         }
         player.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {

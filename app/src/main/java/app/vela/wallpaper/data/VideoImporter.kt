@@ -4,12 +4,15 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Point
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.LruCache
+import androidx.annotation.DrawableRes
 import androidx.core.net.toUri
 import java.io.File
 import java.io.FileNotFoundException
@@ -26,6 +29,7 @@ import kotlinx.coroutines.withContext
 class VideoImporter(context: Context) {
     private val app = context.applicationContext
     private val resolver = app.contentResolver
+    private val thumbnailCache = LruCache<Clip, Bitmap>(8)
     private val copies get() = File(app.noBackupFilesDir, "clips")
 
     // Serialize imports so a cancelled import cannot revoke a second import's grant.
@@ -59,7 +63,7 @@ class VideoImporter(context: Context) {
                     Uri.fromFile(file)
                 }
                 ensureActive()
-                inspect(source, document.title)
+                inspect(source, document.title).also { thumbnailCache.remove(it) }
             }
         } catch (error: Throwable) {
             // Also covers cancellation in the dispatch back to the caller.
@@ -98,11 +102,16 @@ class VideoImporter(context: Context) {
         )
     }
 
-    suspend fun thumbnail(clip: Clip): Bitmap? = thumbnails.withLock {
-        withContext(Dispatchers.IO) {
+    // Share small stills across the strip, the library and the five look choices.
+    fun cachedThumbnail(clip: Clip) = thumbnailCache.get(clip)?.takeUnless { it.isRecycled }
+
+    suspend fun thumbnail(clip: Clip, @DrawableRes poster: Int? = null): Bitmap? = thumbnails.withLock {
+        cachedThumbnail(clip) ?: withContext(Dispatchers.IO) {
             val uri = clip.uri.toUri()
             try {
-                if (Build.VERSION.SDK_INT >= 27) {
+                if (poster != null) {
+                    BitmapFactory.decodeResource(app.resources, poster, BitmapFactory.Options().apply { inSampleSize = 4 })
+                } else if (Build.VERSION.SDK_INT >= 27) {
                     withMetadata(uri) {
                         getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, EDGE, EDGE)
                     }
@@ -115,11 +124,12 @@ class VideoImporter(context: Context) {
             } catch (_: Exception) {
                 null
             }
-        }
+        }?.also { thumbnailCache.put(clip, it) }
     }
 
     /** Call on an IO thread only after removing the last reference to this URI. */
     fun forget(clip: Clip) {
+        thumbnailCache.remove(clip)
         val uri = clip.uri.toUri()
         when (uri.scheme) {
             ContentResolver.SCHEME_CONTENT -> releaseGrant(uri)

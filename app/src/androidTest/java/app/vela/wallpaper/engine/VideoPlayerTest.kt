@@ -1,12 +1,16 @@
 package app.vela.wallpaper.engine
 
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.vela.wallpaper.data.Look
 import app.vela.wallpaper.data.PlaybackSettings
 import app.vela.wallpaper.data.WallpaperStore
 import java.util.concurrent.CountDownLatch
@@ -22,12 +26,20 @@ import org.junit.runner.RunWith
 class VideoPlayerTest {
     @Test
     fun pausedPlayerRendersOneFrameOfTheMutedTrimmedLoop() {
+        verifyPausedFrame(PlaybackSettings(speed = 0.5f, startMs = 1_000L, endMs = 3_000L))
+    }
+
+    @Test
+    fun pausedWallpaperRendersWithLookAndDimming() {
+        verifyPausedFrame(PlaybackSettings(speed = 0.5f, startMs = 1_000L, endMs = 3_000L, look = Look.DUSK, dim = 30))
+    }
+
+    private fun verifyPausedFrame(settings: PlaybackSettings) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
         val clip = WallpaperStore(app).demo()
-        val settings = PlaybackSettings(speed = 0.5f, startMs = 1_000L, endMs = 3_000L)
         val texture = SurfaceTexture(false).apply { setDefaultBufferSize(360, 640) }
-        val surface = Surface(texture)
+        val outputSurface = Surface(texture)
         val firstFrame = CountDownLatch(1)
         var failure: String? = null
         var player: ExoPlayer? = null
@@ -41,7 +53,13 @@ class VideoPlayerTest {
                 video.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() = firstFrame.countDown()
                 })
-                video.setVideoSurface(surface)
+                // As in WallpaperService, report the output size. A bare Surface has
+                // no dimensions and Media3 will drop frames that need a GPU pass.
+                val holder = object : SurfaceHolder by SurfaceView(app).holder {
+                    override fun getSurface(): Surface = outputSurface
+                    override fun getSurfaceFrame() = Rect(0, 0, 360, 640)
+                }
+                video.setVideoSurfaceHolder(holder)
                 video.prepare()
             }
             assertTrue("Timed out waiting for a decoded frame", firstFrame.await(20, TimeUnit.SECONDS))
@@ -58,7 +76,7 @@ class VideoPlayerTest {
             }
         } finally {
             instrumentation.runOnMainSync { player?.release() }
-            surface.release()
+            outputSurface.release()
             texture.release()
         }
     }
