@@ -1,0 +1,46 @@
+name: Publish Vela 1.2.0 preview
+on:
+  push:
+    branches: ['codex/release-v1.2.0']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Deeplearning186/Vela' && github.ref == 'refs/heads/codex/release-v1.2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the tested APK
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --header 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/Deeplearning186/Vela/git/blobs/7df3bfe420f8d461204ef5a1feef25a2c52adadd' \
+            --output Vela-1.2.0.apk
+          echo '76c2f001207dccc0051486b28f074cabd54eaf341bcda733336d0c2ef0c093fc  Vela-1.2.0.apk' > Vela-1.2.0.apk.sha256
+          sha256sum --check Vela-1.2.0.apk.sha256
+      - name: Publish the signed APK and checksum for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'VELA_NOTES'
+          Vela 1.2.0 brings a woodland theme and a new editor for silent, looping Android live wallpapers.
+
+          - Try Meadow, Moonrise, Aurora and Solstice offline. Existing wallpaper choices and saved edits are preserved.
+          - Search your library, mark favorites and switch scenes from the thumbnail strip.
+          - Preview five color looks, dim the video, adjust framing, trim and speed, or undo your last edit.
+          - Show a clock in full screen to check readability before applying your wallpaper.
+
+          **Installation**
+
+          Download **Vela-1.2.0.apk** from Assets and open it on Android 8.0 or later with live wallpaper support. This preview uses the same Android debug signing certificate as version 1.0.0.
+
+          All 21 automated tests passed. The optimized APK was tested on an Android 15 emulator. [Test report](https://github.com/Deeplearning186/Vela/blob/v1.2.0/REPORT.md) · [Screenshots and instructions](https://github.com/Deeplearning186/Vela/blob/v1.2.0/README.md)
+
+          **APK SHA-256**
+
+          `76c2f001207dccc0051486b28f074cabd54eaf341bcda733336d0c2ef0c093fc`
+          VELA_NOTES
+          gh release create v1.2.0 Vela-1.2.0.apk Vela-1.2.0.apk.sha256 \
+            --repo Deeplearning186/Vela --target 306d4f90c7fdb8dbca42aa910eb19ddd7d1a866f \
+            --prerelease --title 'Vela 1.2.0 · Woodland preview' --notes-file notes.md
