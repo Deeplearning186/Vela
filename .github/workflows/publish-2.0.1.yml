@@ -1,0 +1,46 @@
+name: Publish Vela 2.0.1 preview
+on:
+  push:
+    branches: ['codex/release-v2.0.1']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Deeplearning186/Vela' && github.ref == 'refs/heads/codex/release-v2.0.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the tested APK
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --header 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/Deeplearning186/Vela/git/blobs/28ecfc1b351b6c03ec90317516a3bc08f9f9dcf6' \
+            --output Vela-2.0.1.apk
+          echo '0ab250a65fdb45a79277bf141fbdd2ffb163c57bc34a0d387336836e215da091  Vela-2.0.1.apk' > Vela-2.0.1.apk.sha256
+          sha256sum --check Vela-2.0.1.apk.sha256
+      - name: Publish the signed APK and checksum for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'VELA_NOTES'
+          Vela now retries your selected wallpaper when playback fails. Older imports with no saved frame rate skip unnecessary graphics processing.
+
+          - If the normal retry fails, Vela tries the same video in Fill without effects and keeps its trim, speed and saved edits. Open Vela and tap **Reapply wallpaper** to retry the full setup.
+          - **My library** shows the bin for active imports. Removing one asks you to confirm its replacement. Your original file stays on the device.
+          - Stopping a playlist keeps the last item shown. Timer and shuffle changes preserve the current item. Reimporting a moved file with a matching saved fingerprint repairs its links.
+          - The update also handles delayed Android wallpaper picker results and reduces memory use when opening large photos.
+
+          **Installation**
+
+          Download **Vela-2.0.1.apk** from Assets and install over 2.0.0 to keep your library. Both preview APKs use the same Android debug signing certificate. Requires Android 8.0 or later and live wallpaper support.
+
+          All 62 automated tests passed. Manual checks used an Android 15 emulator. [Test report](https://github.com/Deeplearning186/Vela/blob/v2.0.1/REPORT.md) · [Instructions](https://github.com/Deeplearning186/Vela/blob/v2.0.1/README.md)
+
+          **APK SHA-256**
+
+          `0ab250a65fdb45a79277bf141fbdd2ffb163c57bc34a0d387336836e215da091`
+          VELA_NOTES
+          gh release create v2.0.1 Vela-2.0.1.apk Vela-2.0.1.apk.sha256 \
+            --repo Deeplearning186/Vela --target 7716e806ef2f81fdc64a5125932abebe1894eeed \
+            --prerelease --title 'Vela 2.0.1 · Wallpaper recovery preview' --notes-file notes.md
