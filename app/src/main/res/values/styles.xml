@@ -1,6 +1,6 @@
 <resources>
-    <color name="paper">#F7F8ED</color>
-    <color name="fern">#2C6446</color>
+    <color name="paper">#FAF6E6</color>
+    <color name="fern">#286447</color>
     <style name="Theme.Vela" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:colorAccent">@color/fern</item>

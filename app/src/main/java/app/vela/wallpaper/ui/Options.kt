@@ -1,7 +1,11 @@
 package app.vela.wallpaper.ui
 
 import android.text.format.Formatter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -11,6 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -54,13 +66,9 @@ internal fun Options(
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(sheet.title, Modifier.weight(1f), fontFamily = DisplayFace,
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                if (sheet == Sheet.LIBRARY) RoundButton(R.drawable.ic_playlist, "Playlists", Raised, 34, 20) {
-                    navigate(Sheet.PLAYLIST)
-                }
-                RoundButton(R.drawable.ic_close, "Close", Raised, 34, 18, onClick = close)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val showArt = maxWidth >= (if (sheet == Sheet.LIBRARY) 310.dp else 220.dp) * LocalDensity.current.fontScale
+                SheetHeader(sheet, showArt, navigate, close)
             }
             Spacer(Modifier.height(10.dp))
             when (sheet) {
@@ -83,9 +91,32 @@ internal fun Options(
 }
 
 @Composable
+private fun SheetHeader(sheet: Sheet, showArt: Boolean, navigate: (Sheet) -> Unit, close: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val art = when (sheet) {
+            Sheet.PLAYLIST -> R.drawable.studio_clock
+            Sheet.LIBRARY -> R.drawable.studio_cat
+            Sheet.SETTINGS -> R.drawable.studio_sprout
+            Sheet.IMPORT -> R.drawable.studio_tool_frame
+        }
+        if (showArt) {
+            Image(painterResource(art), null, Modifier.width(if (sheet == Sheet.LIBRARY) 58.dp else 40.dp)
+                .height(40.dp).restingShadow())
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(sheet.title, Modifier.weight(1f), fontFamily = DisplayFace,
+            fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+        if (sheet == Sheet.LIBRARY) RoundButton(R.drawable.ic_playlist, "Playlists", Raised, 34, 20) {
+            navigate(Sheet.PLAYLIST)
+        }
+        RoundButton(R.drawable.ic_close, "Close", Raised, 34, 18, onClick = close)
+    }
+}
+
+@Composable
 private fun Settings(model: EditorModel, screens: () -> Unit, backup: (Boolean) -> Unit) {
-    Setting("Dark mode", "Use deep forest greens throughout Vela.", model.darkMode, model::dark, R.drawable.ic_moon)
-    Setting("Interface animations", "Animate the garden, controls and playlist transitions.", model.motion, model::motion)
+    ForestSwitch(model.darkMode, model::dark)
+    Setting("Interface animations", "Animate the miniatures, controls and playlist transitions.", model.motion, model::motion)
     Setting("Autoplay previews", "Start motion when you open a wallpaper.", model.autoplay, model::autoplay)
     if (model.active) {
         Spacer(Modifier.height(8.dp))
@@ -154,8 +185,9 @@ private fun Detail(title: String, subtitle: String) {
 
 @Composable
 private fun Option(icon: Int, title: String, subtitle: String, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(20.dp))
-        .background(Raised).clickable(role = Role.Button, onClick = click).padding(16.dp),
+    val shape = RoundedCornerShape(20.dp)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).enamel(Raised, shape, 2.dp).clip(shape)
+        .clickable(role = Role.Button, onClick = click).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Glyph(icon, tint = Leaf)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Detail(title, subtitle) }
@@ -164,14 +196,58 @@ private fun Option(icon: Int, title: String, subtitle: String, click: () -> Unit
 }
 
 @Composable
-private fun Setting(title: String, subtitle: String, enabled: Boolean, change: (Boolean) -> Unit, icon: Int? = null) {
+private fun Setting(title: String, subtitle: String, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch, onValueChange = change).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Glyph(icon, tint = Leaf)
-            Spacer(Modifier.width(12.dp))
-        }
         Column(Modifier.weight(1f).padding(end = 16.dp)) { Detail(title, subtitle) }
         Switch(enabled, null)
+    }
+}
+
+
+/** Daylight rolls into the trees as the lamp switches on. Single toggle target for TalkBack. */
+@Composable
+private fun ForestSwitch(dark: Boolean, change: (Boolean) -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val animate = LocalMotion.current
+    val night by animateFloatAsState(if (dark) 1f else 0f,
+        if (animate) spring(1f, 135f) else snap(), label = "Nightfall")
+    val shape = RoundedCornerShape(23.dp)
+    val paper = lerp(Color(0xFFFAEDBE), Color(0xFF233B47), night)
+    val leaves = lerp(Color(0xFFD9EBC3), Color(0xFF25463B), night)
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).pressFeedback(source, .98f)
+        .clip(shape).background(Brush.horizontalGradient(listOf(paper, leaves)))
+        .border(1.dp, Hairline, shape).toggleable(dark, source, ripple(), role = Role.Switch, onValueChange = change)
+        .padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(88.dp, 92.dp)) {
+            Image(painterResource(R.drawable.studio_trees), null, Modifier.align(Alignment.BottomStart)
+                .width(80.dp).offset(x = (-10).dp, y = 7.dp).graphicsLayer { alpha = .68f - .28f * night })
+            Image(painterResource(R.drawable.studio_tool_dim), null, Modifier.size(41.dp)
+                .align(Alignment.Center).graphicsLayer {
+                    translationY = (-19 + night * 60).dp.toPx()
+                    translationX = 8.dp.toPx()
+                    alpha = 1f - night
+                })
+            Image(painterResource(R.drawable.studio_lamp), null, Modifier.height(57.dp)
+                .align(Alignment.BottomCenter).offset(x = 8.dp, y = (-6).dp).graphicsLayer {
+                    translationY = (1f - night) * 70.dp.toPx()
+                    rotationZ = (1f - night) * -17f
+                    alpha = night
+                }.drawWithCache {
+                    val glow = Brush.radialGradient(listOf(Sunlight.copy(.75f), Color.Transparent),
+                        center = Offset(size.width/2, size.height/2), radius = size.height*.88f)
+                    onDrawBehind {
+                        drawCircle(glow, size.height*.89f)
+                        glint(Offset(-6.dp.toPx(), -3.dp.toPx()), 3.dp.toPx(), Sunlight)
+                        glint(Offset(size.width, -11.dp.toPx()), 2.dp.toPx(), Cream)
+                    }
+                })
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp)) {
+            Text("Dark mode", color = Ink, fontSize = 18.sp, fontFamily = DisplayFace, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(3.dp))
+            Text(if (dark) "Moonlit forest" else "Morning meadow", color = Soft, fontSize = 14.sp)
+        }
+        Switch(dark, null)
     }
 }

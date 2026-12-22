@@ -1,0 +1,4 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/studio_sprout"
+    android:insetLeft="25%" android:insetRight="25%"
+    android:insetTop="21%" android:insetBottom="21%" />

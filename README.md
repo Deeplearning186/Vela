@@ -2,11 +2,18 @@
 
 Vela turns your photos and videos into silent, animated Android wallpapers. Start with **Meadow**, a cottage in the hills, or bring your own library. Everything works offline.
 
-[**Download Vela 2.0.1 APK**](https://github.com/Deeplearning186/Vela/releases/download/v2.0.1/Vela-2.0.1.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v2.0.1) · [Test report](REPORT.md)
+[**Download Vela 2.1.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v2.1.0/Vela-2.1.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v2.1.0) · [Test report](REPORT.md)
 
-This preview uses the same Android debug signing certificate as 2.0.0. Install it over the previous preview to keep your library. Vela requires Android 8.0 or later and a device with live wallpaper support.
+This preview uses the same Android debug signing certificate as 2.0.1. Install it over the previous preview to keep your library. Vela requires Android 8.0 or later and a device with live wallpaper support.
 
-<img src="docs/vela.png" alt="Meadow in the Vela editor" width="250"> <img src="docs/effects.png" alt="Adding cherry blossoms to a photo in dark mode" width="250"> <img src="docs/playlists.png" alt="Choosing a different playlist for each time of day" width="250">
+<img src="docs/vela.png" alt="The daylit Vela editor" width="236"> <img src="docs/night.png" alt="The library and lantern after dark" width="236"> <img src="docs/effects.png" alt="Illustrated weather effects" width="236">
+
+## Explore the miniature studio
+
+Tap the smiling sprout beside **Vela** to make it jump. Press and move your finger across **My library** to tilt the bookshelf. A tabby naps on the books, and the lantern comes on when you enable **Dark mode** in Settings. These details stay in the editor, leaving your chosen wallpaper untouched.
+
+The six tools are original 3D miniatures. Open **Effects** to scroll through illustrated weather presets. A check mark on a tool shows which settings are active. Turn off **Interface animations** for a still interface.
+
 
 ## Make a wallpaper
 
@@ -60,6 +67,7 @@ GitHub Actions builds a debug APK and runs lint and JVM tests on pushes and pull
 - [Editor and settings](app/src/main/java/app/vela/wallpaper/ui)
 - [Media import, playlists and saved selections](app/src/main/java/app/vela/wallpaper/data)
 - [Wallpaper engine and player](app/src/main/java/app/vela/wallpaper/engine)
+- [Blender models and render instructions for the 3D miniatures](tools/artwork/studio.md)
 - [Meadow animation renderer](tools/artwork/meadow.py) and [animated library illustration](app/src/main/java/app/vela/wallpaper/ui/Garden.kt)
 - [Meadow painting and animation notes](tools/artwork/meadow.md)
 - [Fraunces font license](app/src/main/assets/licenses/Fraunces-OFL.txt) from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/fraunces)

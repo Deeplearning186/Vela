@@ -3,6 +3,13 @@ package app.vela.wallpaper.ui
 import android.text.format.Formatter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -71,21 +78,41 @@ internal fun LibraryCard(model: EditorModel, small: Boolean, visible: Boolean, o
     val count = model.library.size
     val hearts = model.favorites.size
     val animated = LocalMotion.current && visible
-    val garden = if (model.darkMode) listOf(Color(0xFF253F35), Color(0xFF2C4A42), Color(0xFF384F58))
-        else listOf(Color(0xFFE0ECD3), Color(0xFFEDF1D5), Color(0xFFF8EDBF))
+    val garden = if (model.darkMode) listOf(Color(0xFF233E34), Color(0xFF27463F), Color(0xFF2A4C62))
+        else listOf(Color(0xFFE5EBCB), Color(0xFFFFEFBB), Color(0xFFA6DBD2))
+    var tilt by remember { mutableFloatStateOf(0f) }
+    val lean = animateFloatAsState(if (animated) tilt else 0f,
+        if (animated) spring(.63f, 370f) else androidx.compose.animation.core.snap(), label = "Shelf tilt")
     BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = if (small) 88.dp else 108.dp)
-            .pressFeedback(source, .975f).clip(shape)
+            .pointerInput(animated) {
+                // Observe the finger without taking the vertical scroll or click.
+                if (animated) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    try {
+                        var finger = down
+                        while (finger.pressed) {
+                            tilt = (2f * finger.position.x / size.width - 1f).coerceIn(-1f, 1f)
+                            finger = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        }
+                    } finally { tilt = 0f }
+                }
+            }
+            .pressFeedback(source, .978f).graphicsLayer {
+                rotationY = -lean.value * 7f
+                cameraDistance = 12f * density
+            }.shadow(3.dp, shape, clip = false).clip(shape)
             .background(Brush.horizontalGradient(garden))
-            .border(1.dp, Color(0x242C6446), shape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.57f), Hairline)), shape)
             .clickable(source, ripple(), role = Role.Button, onClick = open),
     ) {
         val compact = maxWidth < 312.dp * LocalDensity.current.fontScale
-        val gardenWidth = if (compact) .41f else .49f
+        val gardenWidth = if (compact) .475f else .555f
         Box(Modifier.matchParentSize()) {
-            Garden(Modifier.align(Alignment.BottomEnd).fillMaxHeight().fillMaxWidth(gardenWidth), animated)
+            Garden(Modifier.align(Alignment.BottomEnd).fillMaxHeight().fillMaxWidth(gardenWidth),
+                animated, model.darkMode, lean)
         }
-        Column(Modifier.fillMaxWidth(1f - gardenWidth).align(Alignment.CenterStart)
+        Column(Modifier.fillMaxWidth(1.037f - gardenWidth).align(Alignment.CenterStart)
             .padding(start = if (compact) 14.dp else 20.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("My library", Modifier.weight(1f, fill = false), fontFamily = DisplayFace,
@@ -97,7 +124,7 @@ internal fun LibraryCard(model: EditorModel, small: Boolean, visible: Boolean, o
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (count == 1) "1 wallpaper" else "$count wallpapers",
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Soft)
-                if (!compact && hearts > 0) {
+                if (!compact && hearts > 0 && this@BoxWithConstraints.maxWidth > 357.dp * LocalDensity.current.fontScale) {
                     Text("   ·   ", color = Soft)
                     Glyph(R.drawable.ic_heart_filled, "Favorites", 14, Color(0xFFB74B35))
                     Spacer(Modifier.width(4.dp))
@@ -167,7 +194,7 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
                 Spacer(Modifier.width(6.dp))
                 Text(if (collection == null) "Select" else "Edit collection")
             }
-            if (collection == null) Text("Group wallpapers or apply a style", fontSize = 12.sp, color = Soft)
+            if (collection == null) Text("Group or style wallpapers", fontSize = 12.sp, color = Soft)
             else TextButton({ delete = true }) { Text("Delete collection") }
         }
     }

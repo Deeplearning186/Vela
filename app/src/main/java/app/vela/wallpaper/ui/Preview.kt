@@ -192,7 +192,8 @@ fun Preview(
                         }
                     } else if (!full && error == null) {
                         Row(
-                            Modifier.background(Glass, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                            Modifier.background(Glass, CircleShape).border(1.dp, Cream.copy(.23f), CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
@@ -300,7 +301,10 @@ private fun Scrubber(state: PreviewState, duration: Long) {
             dragging = false
         },
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Preview position" },
-        thumb = { Spacer(Modifier.size(11.dp).background(Cream, CircleShape)) },
+        thumb = {
+            Spacer(Modifier.size(if (dragging) 19.dp else 14.dp).enamel(Sunlight, depth = 2.dp)
+                .border(1.5.dp, Cream, CircleShape))
+        },
         track = {
             Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x55FFFFFF))) {
                 Spacer(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Sunlight))

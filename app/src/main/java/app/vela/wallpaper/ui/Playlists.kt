@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,7 +74,8 @@ internal fun ColumnScope.Playlists(
             listOf(false, true).forEach { clock ->
                 val selectedMode = plan.scheduled == clock
                 Text(if (clock) "Schedule" else "One list",
-                    Modifier.weight(1f).clip(CircleShape).background(tint(if (selectedMode) Panel else Raised))
+                    Modifier.weight(1f).then(if (selectedMode) Modifier.enamel(Panel, depth = 2.dp) else Modifier)
+                        .clip(CircleShape)
                         .selectable(selectedMode, role = Role.RadioButton) { plan = plan.copy(scheduled = clock) }
                         .padding(vertical = 12.dp),
                     textAlign = TextAlign.Center, color = if (selectedMode) Leaf else Soft, fontSize = 15.sp,
@@ -85,13 +87,13 @@ internal fun ColumnScope.Playlists(
             .then(if (LocalMotion.current) Modifier.animateContentSize() else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp)) {
             if (plan.scheduled) {
-                Period("Morning", plan.morningHour, 0 until plan.afternoonHour, plan.morning, counts,
+                Period("Morning", R.drawable.studio_tool_dim, plan.morningHour, 0 until plan.afternoonHour, plan.morning, counts,
                     time = { plan = plan.copy(morningHour = it) }, choose = { plan = plan.copy(morning = it) })
                 HorizontalDivider(color = Hairline)
-                Period("Afternoon", plan.afternoonHour, plan.morningHour + 1 until plan.nightHour, plan.afternoon, counts,
+                Period("Afternoon", R.drawable.studio_trees, plan.afternoonHour, plan.morningHour + 1 until plan.nightHour, plan.afternoon, counts,
                     time = { plan = plan.copy(afternoonHour = it) }, choose = { plan = plan.copy(afternoon = it) })
                 HorizontalDivider(color = Hairline)
-                Period("Night", plan.nightHour, plan.afternoonHour + 1..23, plan.night, counts,
+                Period("Night", R.drawable.studio_lamp, plan.nightHour, plan.afternoonHour + 1..23, plan.night, counts,
                     time = { plan = plan.copy(nightHour = it) }, choose = { plan = plan.copy(night = it) })
             } else {
                 Sources(plan.source, counts, Modifier.fillMaxWidth()) { plan = plan.copy(source = it) }
@@ -153,6 +155,7 @@ private fun intervalTitle(minutes: Int) = when (minutes) {
 @Composable
 private fun Period(
     label: String,
+    icon: Int,
     start: Int,
     range: IntRange,
     source: String,
@@ -160,10 +163,17 @@ private fun Period(
     time: (Int) -> Unit,
     choose: (String) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picker("$label starts at", start, range.toList(), { it.toString().padStart(2, '0') + ":00" },
-            Modifier.weight(1f), subtitle = { label }, choose = time)
-        Sources(source, counts, Modifier.weight(1.4f), choose)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val illustrate = maxWidth >= 304.dp * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (illustrate) {
+                Image(painterResource(icon), null, Modifier.size(36.dp).restingShadow())
+                Spacer(Modifier.width(6.dp))
+            }
+            Picker("$label starts at", start, range.toList(), { it.toString().padStart(2, '0') + ":00" },
+                Modifier.weight(1f), subtitle = { label }, choose = time)
+            Sources(source, counts, Modifier.weight(1.4f), choose)
+        }
     }
 }
 

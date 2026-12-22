@@ -16,6 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -36,10 +41,10 @@ val Ink @Composable get() = MaterialTheme.colorScheme.onBackground
 val Soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 val Leaf @Composable get() = MaterialTheme.colorScheme.primary
 val Hairline @Composable get() = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)
-val Accent = Color(0xFF2C6446)
-val Pine = Color(0xFF1C402F)
+val Accent = Color(0xFF286447)
+val Pine = Color(0xFF173D30)
 val Cream = Color(0xFFFFFCED)
-val Glass = Color(0xA6193026)
+val Glass = Color(0xAF142C21)
 val Sunlight = Color(0xFFFFDB83)
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -65,13 +70,13 @@ val DisplayFace = FontFamily(
 )
 
 private val MeadowColors = lightColorScheme(
-    primary = Accent, onPrimary = Cream, primaryContainer = Color(0xFFE2ECD9), onPrimaryContainer = Pine,
-    secondary = Color(0xFF536B58), onSecondary = Cream, secondaryContainer = Color(0xFFE2ECD9), onSecondaryContainer = Pine,
+    primary = Accent, onPrimary = Cream, primaryContainer = Color(0xFFE5ECD5), onPrimaryContainer = Pine,
+    secondary = Color(0xFF536B58), onSecondary = Cream, secondaryContainer = Color(0xFFE5ECD5), onSecondaryContainer = Pine,
     tertiary = Color(0xFF925022), onTertiary = Cream,
-    background = Color(0xFFF7F8ED), onBackground = Pine, surface = Color(0xFFFCFCF4), onSurface = Pine,
-    surfaceVariant = Color(0xFFE2ECD9), onSurfaceVariant = Color(0xFF536B58), surfaceTint = Accent,
-    surfaceContainerLowest = Color(0xFFFCFCF4), surfaceContainerLow = Color(0xFFF7F8ED),
-    surfaceContainer = Color(0xFFF7F8ED), surfaceContainerHigh = Color(0xFFEAF0DE), surfaceContainerHighest = Color(0xFFE2ECD9),
+    background = Color(0xFFFAF6E6), onBackground = Pine, surface = Color(0xFFFFFBEF), onSurface = Pine,
+    surfaceVariant = Color(0xFFE5ECD5), onSurfaceVariant = Color(0xFF536B58), surfaceTint = Accent,
+    surfaceContainerLowest = Color(0xFFFFFBEF), surfaceContainerLow = Color(0xFFFAF6E6),
+    surfaceContainer = Color(0xFFFAF6E6), surfaceContainerHigh = Color(0xFFEAF0DE), surfaceContainerHighest = Color(0xFFE5ECD5),
     outline = Color(0xFF70856A), outlineVariant = Color(0xFFBDCEB3),
     inverseSurface = Pine, inverseOnSurface = Cream, inversePrimary = Sunlight,
 )
@@ -110,6 +115,21 @@ fun Glyph(@DrawableRes icon: Int, description: String? = null, size: Int = 22, t
     Icon(painterResource(icon), description, Modifier.size(size.dp), tint = tint)
 }
 
+// A thin catchlight and a darker lower edge make a control feel pressable at rest.
+// Keep all lighting outside layout so a press never displaces adjacent controls.
+internal fun Modifier.enamel(fill: Color, shape: Shape = CircleShape, depth: Dp = 3.dp): Modifier {
+    val light = fill.luminance() > .55f
+    val top = lerp(fill, Color.White, if (light) .34f else .12f)
+    val bottom = lerp(fill, Color.Black, if (light) .026f else .095f)
+    return shadow(depth, shape, clip = false, ambientColor = Color(0xFF4A4122), spotColor = Color(0xFF2F2A15))
+        .background(Brush.verticalGradient(listOf(top, fill, bottom)), shape)
+        .border(1.dp, Brush.verticalGradient(listOf(
+            Color.White.copy(if (light) .87f else .32f),
+            Color.White.copy(.08f),
+            Color.Black.copy(if (light) .105f else .25f),
+        )), shape)
+}
+
 @Composable
 fun RoundButton(
     @DrawableRes icon: Int,
@@ -123,7 +143,13 @@ fun RoundButton(
     val source = remember { MutableInteractionSource() }
     IconButton(onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).pressFeedback(source, .84f),
         interactionSource = source) {
-        Box(Modifier.size(size.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+        val face = when (fill) {
+            Color.Transparent -> Modifier
+            Glass -> Modifier.background(Glass, CircleShape).border(1.dp, Color.White.copy(.21f), CircleShape)
+            Raised -> Modifier.enamel(if (Panel.luminance() > .5f) Panel else Raised)
+            else -> Modifier.enamel(fill)
+        }
+        Box(Modifier.size(size.dp).then(face), contentAlignment = Alignment.Center) {
             Swap(icon) { Glyph(it, description, iconSize, tint) }
         }
     }
@@ -143,24 +169,31 @@ fun ActionButton(
         primary -> Cream
         else -> Ink
     }
-    val fill = if (enabled && primary)
-        Modifier.background(Brush.horizontalGradient(listOf(Accent, Color(0xFF1F533B))))
-    else Modifier.background(Raised)
+    val main = enabled && primary
+    val fill = when {
+        main -> Modifier.enamel(Accent, depth = 5.dp)
+        enabled -> Modifier.enamel(Raised, depth = 2.dp)
+        else -> Modifier.background(Raised, CircleShape)
+    }
     val source = remember { MutableInteractionSource() }
     val press = Modifier.pressFeedback(source, .97f)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = height.dp).then(press).clip(CircleShape)
-            .then(fill).clickable(source, ripple(), enabled, role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = height.dp).then(press).then(fill).clip(CircleShape)
+            .clickable(source, ripple(), enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        if (main) {
+            Spacer(Modifier.matchParentSize().padding(4.dp)
+                .border(1.dp, Sunlight.copy(.26f), CircleShape))
+        }
         // Keep decorative leaves clear of long labels, including with large accessibility fonts.
         if (enabled && primary && icon == R.drawable.ic_wallpaper) {
             val labelWidth = 50.dp + 9.dp * label.length * LocalDensity.current.fontScale
             val room = ((maxWidth - labelWidth) / 2).coerceAtMost(76.dp)
             if (room >= 36.dp) {
-                val fern = painterResource(R.drawable.fern)
-                Image(fern, null, Modifier.align(Alignment.CenterStart).size(room, height.dp))
-                Image(fern, null, Modifier.align(Alignment.CenterEnd).size(room, height.dp).scale(-1f, 1f))
+                val fern = painterResource(R.drawable.studio_branch)
+                Image(fern, null, Modifier.align(Alignment.CenterStart).offset(x = (-4).dp, y = 3.dp).size(room, height.dp))
+                Image(fern, null, Modifier.align(Alignment.CenterEnd).offset(x = 4.dp, y = 3.dp).size(room, height.dp).scale(-1f, 1f))
             }
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
