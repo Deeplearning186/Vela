@@ -73,6 +73,78 @@ class QueueStoreTest {
         assertFalse(queue.playlist.enabled)
     }
 
+    @Test fun editingTimerAndShuffleDoesNotRestartTheList() {
+        store.edit(lake)
+        queue.collections = mapOf("Rain" to listOf(store.demo().uri, lake.clip.uri))
+        queue.playlist = playlist
+        fun playing(skip: Boolean = false) =
+            queue.resolve(store.current(false), store.library(), store.favorites, skip).selection
+        assertEquals(store.demo(), playing().clip)
+        assertEquals(lake, playing(skip = true))
+        queue.playlist = playlist.copy(intervalMinutes = 60)
+        assertEquals(lake, playing())
+        queue.playlist = queue.playlist.copy(shuffle = true)
+        assertEquals(lake, playing())
+        queue.playlist = playlist.copy(source = ALL)
+        assertEquals(lake, playing())
+        queue.playlist = playlist
+        assertEquals(store.demo(), playing().clip)
+    }
+
+    @Test fun explicitStopAndDeletingThePlayingCollectionKeepTheLastWallpaperAndDraft() {
+        store.edit(lake)
+        val draft = Selection(store.demo(), PlaybackSettings(dim = 12))
+        store.edit(draft)
+        queue.collections = mapOf("Rain" to listOf(lake.clip.uri))
+        fun start() {
+            queue.playlist = playlist
+            assertEquals(lake, queue.resolve(store.current(false), store.library(), emptySet()).selection)
+        }
+        start()
+        queue.playlist = playlist.copy(enabled = false) // picker cancellation
+        assertEquals(store.demo(), store.current(false).clip)
+        start()
+        queue.stopAtCurrent()
+        assertFalse(queue.playlist.enabled)
+        assertEquals(lake, WallpaperStore(isolated).current(false))
+        assertEquals(draft, store.draft())
+
+        store.stage(draft)
+        store.acceptPreview()
+        start()
+        queue.collections = emptyMap()
+        assertFalse(queue.playlist.enabled)
+        assertEquals(lake, store.current(false))
+        assertEquals(draft, store.draft())
+    }
+
+    @Test fun reimportedMissingFileRepairsAllReferencesWithoutApplyingUnsavedEdits() {
+        store.edit(lake)
+        store.stage(lake)
+        store.acceptPreview()
+        val edited = lake.copy(settings = lake.settings.copy(dim = 35))
+        val pending = lake.copy(settings = lake.settings.copy(dim = 15))
+        store.edit(edited)
+        store.stage(pending)
+        store.favorites = setOf(lake.clip.uri)
+        queue.collections = mapOf("Rain" to listOf(store.demo().uri, lake.clip.uri))
+        queue.playlist = playlist
+        queue.resolve(lake, store.library(), store.favorites)
+        assertEquals(edited, queue.resolve(lake, store.library(), store.favorites, skip = true).selection)
+
+        val moved = lake.clip.copy(uri = "content://moved/lake", title = "New location")
+        store.addImports(listOf(Selection(moved)), 0)
+        val reopened = WallpaperStore(isolated)
+        val repaired = edited.copy(clip = moved)
+        assertEquals(listOf(repaired, Selection(store.demo())), reopened.library())
+        assertEquals(repaired, reopened.draft())
+        assertEquals(lake.copy(clip = moved), reopened.current(false))
+        assertEquals(pending.copy(clip = moved), reopened.current(true))
+        assertEquals(setOf(moved.uri), reopened.favorites)
+        assertEquals(listOf(store.demo().uri, moved.uri), queue.collections["Rain"])
+        assertEquals(repaired, queue.resolve(reopened.current(false), reopened.library(), reopened.favorites).selection)
+    }
+
     @Test fun backupRemapsNewDocumentIdsRestoresPreferencesAndClampsToLocalDuration() {
         store.edit(lake)
         store.favorites = setOf(lake.clip.uri)

@@ -20,6 +20,7 @@ internal class PhotoWallpaper(
     private val holder: SurfaceHolder,
     selection: Selection,
     fps: Int,
+    private var onFirstFrame: (() -> Unit)? = null,
     private val onFailure: () -> Unit,
 ) {
     private val scope = CoroutineScope(Dispatchers.Main)
@@ -96,6 +97,8 @@ internal class PhotoWallpaper(
             if (!released && holder.surface.isValid) onFailure()
             return false
         }
+        onFirstFrame?.invoke()
+        onFirstFrame = null
         return renderer.active(settings.scene)
     }
 

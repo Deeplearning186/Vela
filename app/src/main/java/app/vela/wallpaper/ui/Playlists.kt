@@ -66,7 +66,7 @@ internal fun ColumnScope.Playlists(
                     Spacer(Modifier.width(5.dp))
                     Text("Next")
                 }
-                TextButton({ model.stopPlaylist(); close() }) { Text("Stop") }
+                TextButton({ model.keepCurrentWallpaper(); close() }) { Text("Stop") }
             }
         }
         Row(Modifier.fillMaxWidth().background(Raised, CircleShape).padding(4.dp).selectableGroup()) {

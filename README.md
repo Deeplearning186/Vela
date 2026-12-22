@@ -2,9 +2,9 @@
 
 Vela turns your photos and videos into silent, animated Android wallpapers. Start with **Meadow**, a cottage in the hills, or bring your own library. Everything works offline.
 
-[**Download Vela 2.0.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v2.0.0/Vela-2.0.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v2.0.0) · [Test report](REPORT.md)
+[**Download Vela 2.0.1 APK**](https://github.com/Deeplearning186/Vela/releases/download/v2.0.1/Vela-2.0.1.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v2.0.1) · [Test report](REPORT.md)
 
-This preview uses the same Android debug signing certificate as 1.3.0. Install it over the previous preview to keep your library. Vela requires Android 8.0 or later and a device with live wallpaper support.
+This preview uses the same Android debug signing certificate as 2.0.0. Install it over the previous preview to keep your library. Vela requires Android 8.0 or later and a device with live wallpaper support.
 
 <img src="docs/vela.png" alt="Meadow in the Vela editor" width="250"> <img src="docs/effects.png" alt="Adding cherry blossoms to a photo in dark mode" width="250"> <img src="docs/playlists.png" alt="Choosing a different playlist for each time of day" width="250">
 
@@ -14,14 +14,15 @@ This preview uses the same Android debug signing certificate as 1.3.0. Install i
 2. Open **Effects** to add leaves, blossoms, rain, snow, fireflies, clouds or sunlight. Adjust intensity and speed, or select **None**. Photos start with falling leaves. Under **Touch & clock**, try tilt depth, ripples, fingertip particles and a live clock. Tilt needs compatible motion sensors. Touch interactions depend on your launcher.
 3. Use **Frame** to fit or crop, **Looks** to change colors and **Dim** to improve legibility. Videos also support **Trim** and **Speed** from 0.5× to 2×. **Done** saves the edit, **Cancel** discards it and the undo arrow reverts the last saved change.
 4. Expand the preview and tap anywhere on the scene to hide its controls. **Show clock** simulates a lock-screen clock. Enable the clock in **Effects** to include it in the actual wallpaper.
-5. Tap **Set wallpaper** and confirm in Android. Home and lock screen options depend on your phone. Use **Update wallpaper** to apply later edits, or **Change screens** to reopen the system picker.
+5. Tap **Set wallpaper** and confirm in Android. Home and lock screen options depend on your phone. Use **Update wallpaper** to apply edits and **Reapply wallpaper** to restart the same selection. To change where Vela appears, open **Settings → Choose wallpaper screens**.
 
 ## Organize and rotate wallpapers
 
 - Open **My library** to search, filter or favorite wallpapers. Tap **Select**, pick items and choose **Collection** to name a group. Open its filter to edit or delete the collection. Deleting the group leaves the media in your library.
+- Use the bin beside an import to remove it. If it’s your current wallpaper, you can confirm **Use Meadow and remove**, or cancel and apply a different wallpaper first.
 - To reuse a style, first open the source wallpaper in the editor. In **My library → Select**, choose the targets and tap **Copy style**. This copies framing, color, dimming, effects and compatible video speed settings. Each video keeps its own trim.
 - Tap the playlist icon next to Settings. Use **One list** for a single source, or **Schedule** to pick a collection, all wallpapers or favorites for each of three periods. Set their start hours in local time. Night runs until the next morning.
-- Pick a change interval from one minute to one day, or use **Manual**. Scheduled period changes still run in manual mode. Enable **Shuffle** for randomized order and **Double-tap to skip** on compatible launchers. Tap **Start playlist**. You can also use **Next** and **Stop** in Playlists. **Use only this wallpaper** exits rotation and applies the current draft.
+- Pick a change interval from one minute to one day, or use **Manual**. Scheduled period changes still run in manual mode. Enable **Shuffle** for randomized order and **Double-tap to skip** on compatible launchers. Tap **Start playlist**. Use **Next** to skip a wallpaper. **Stop** keeps the last item shown. **All wallpapers** includes Meadow. Choose Favorites or a collection to rotate through your own media only. **Use only this wallpaper** exits rotation and applies the current draft.
 
 ## Settings
 
@@ -36,7 +37,9 @@ Vela requires no account, internet permission or broad gallery access. It retain
 
 Media3 prefers hardware video decoders and supports 4K when the device can decode the source. Effects, frame limiting, Fit and some rotations use additional GPU processing. HDR appearance can vary. Vela disables audio, text and metadata tracks.
 
-The service releases playback resources while hidden or when the display is off. Playlist timing is recalculated when the wallpaper becomes visible, without background alarms. Severe thermal conditions pause playback on Android 10 and later. If an applied file becomes unavailable, Vela can fall back to Meadow.
+The service releases playback resources while hidden or when the display is off. Playlist timing is recalculated when the wallpaper becomes visible, without background alarms. Severe thermal conditions pause playback on Android 10 and later. Videos imported by older versions may lack frame-rate data. Vela skips frame limiting for those videos.
+
+If playback fails, Vela retries the same item up to three times. Later attempts use Fill without video effects or frame limiting, or a lower resolution for photos. The saved settings, trim and speed stay intact. If you see a playback warning, use **Reapply wallpaper** to retry your settings. If the linked file moved or lost access, import it again. Vela can reconnect moved files when their saved content fingerprints match. A file that is still missing may leave the surface blank until you restore it or choose another wallpaper.
 
 ## Build and test
 

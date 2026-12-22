@@ -34,7 +34,13 @@ class VideoPlayerTest {
         verifyPausedFrame(PlaybackSettings(speed = 0.5f, startMs = 1_000L, endMs = 3_000L, look = Look.DUSK, dim = 30))
     }
 
-    private fun verifyPausedFrame(settings: PlaybackSettings) {
+    @Test
+    fun directRecoveryPreservesTrimSpeedAndUriWhenEffectsAreDisabled() {
+        verifyPausedFrame(PlaybackSettings(speed = 0.5f, startMs = 1_000L, endMs = 3_000L,
+            fit = true, look = Look.DUSK, dim = 30), direct = true)
+    }
+
+    private fun verifyPausedFrame(settings: PlaybackSettings, direct: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
         val clip = WallpaperStore(app).demo()
@@ -45,7 +51,8 @@ class VideoPlayerTest {
         var player: ExoPlayer? = null
         try {
             instrumentation.runOnMainSync {
-                val video = createVideoPlayer(app, clip, settings, android.util.Size(360, 640)) {
+                val video = createVideoPlayer(app, clip, settings, android.util.Size(360, 640),
+                    directPlayback = direct) {
                     failure = it
                     firstFrame.countDown()
                 }
@@ -66,6 +73,8 @@ class VideoPlayerTest {
             assertNull(failure)
             instrumentation.runOnMainSync {
                 val video = checkNotNull(player)
+                assertEquals(clip.uri, video.currentMediaItem?.localConfiguration?.uri.toString())
+                if (direct) assertEquals(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING, video.videoScalingMode)
                 assertFalse(video.playWhenReady)
                 assertEquals(0L, video.currentPosition)
                 assertEquals(2_000L, video.duration)

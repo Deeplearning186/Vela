@@ -7,7 +7,8 @@ import org.json.JSONObject
 
 /** One process hosts both the editor and the wallpaper engines. */
 class WallpaperStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("vela", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("vela", Context.MODE_PRIVATE)
     private val meadow = Clip("android.resource://${context.packageName}/raw/meadow", "Meadow", 1080, 1920, 8_000L)
 
     init {
@@ -27,8 +28,8 @@ class WallpaperStore(context: Context) {
         set(value) { prefs.edit().putBoolean("autoplay", value).apply() }
 
     var motion: Boolean
-        get() = prefs.getBoolean("motion", true)
-        set(value) { prefs.edit().putBoolean("motion", value).apply() }
+        get() = prefs.getBoolean(MOTION, true)
+        set(value) { prefs.edit().putBoolean(MOTION, value).apply() }
 
     var darkMode: Boolean
         get() = prefs.getBoolean("dark", false)
@@ -72,18 +73,41 @@ class WallpaperStore(context: Context) {
             .putString(LIBRARY, serialize(updated)).apply()
     }
 
-    /** Append another batch from the importer in picker order. Leave applied and staged media intact. */
+    /** Append another batch from the importer in picker order. */
     internal fun addImports(items: List<Selection>, offset: Int): List<Selection> {
         val updated = library().toMutableList()
         val known = updated.mapTo(mutableSetOf()) { it.clip.uri }
-        val added = items.filter { known.add(it.clip.uri) }
+        // The importer skips readable duplicates. A matching hash here means the old
+        // document could no longer be opened, e.g. the user moved it and picked it again.
+        val byHash = updated.filter { it.clip.fingerprint.isNotBlank() }.associateBy { it.clip.fingerprint }
+        val repairs = mutableMapOf<String, Clip>()
+        val added = items.filter { known.add(it.clip.uri) }.map { item ->
+            val old = byHash[item.clip.fingerprint] ?: return@map item
+            repairs[old.clip.uri] = item.clip
+            old.relinked(item.clip)
+        }
         if (added.isEmpty()) return updated
+        if (repairs.isNotEmpty()) updated.removeAll { it.clip.uri in repairs }
         updated.addAll(offset.coerceIn(0, updated.lastIndex), added)
         val editor = prefs.edit().putString(LIBRARY, serialize(updated))
+        if (repairs.isNotEmpty()) {
+            // Keep each version's own settings. Library edits may not have been applied yet.
+            for (key in listOf(ACTIVE, PENDING, DRAFT)) {
+                val saved = read(key) ?: continue
+                val replacement = repairs[saved.clip.uri] ?: continue
+                editor.putString(key, saved.relinked(replacement).json().toString())
+            }
+            editor.putStringSet(FAVORITES, favorites.mapTo(mutableSetOf()) { repairs[it]?.uri ?: it })
+            QueueStore(app).relink(editor, repairs)
+        }
         if (offset == 0) editor.putString(DRAFT, added.first().json().toString())
         editor.apply()
         return updated
     }
+
+    private fun Selection.relinked(newClip: Clip) = copy(clip = newClip).withLoop(
+        settings.startMs, settings.endMs.takeIf { it > 0 } ?: newClip.durationMs,
+    )
 
     // Batch operations must never turn an untrusted backup URI into a playable file.
     fun editBatch(items: List<Selection>) {
@@ -101,16 +125,18 @@ class WallpaperStore(context: Context) {
         editor.apply()
     }
 
-    /** Only remove a library item once no staged or active selection points to it. */
-    fun remove(clip: Clip, protectApplied: Boolean = true): Boolean {
+    /** Persist a replacement and remove the old item together, before its media is released. */
+    fun remove(clip: Clip, protectApplied: Boolean = true, replacement: Selection? = null): Boolean {
         val applied = read(ACTIVE)?.clip?.uri == clip.uri
-        if (isBuiltIn(clip) || read(PENDING)?.clip?.uri == clip.uri || (applied && protectApplied)) return false
+        if (isBuiltIn(clip) || read(PENDING)?.clip?.uri == clip.uri) return false
         val remaining = library().filterNot { it.clip.uri == clip.uri }
+        if (replacement != null && replacement !in remaining) return false
+        if (applied && protectApplied && replacement == null) return false
         val update = prefs.edit().putString(LIBRARY, serialize(remaining))
             .putStringSet(FAVORITES, favorites - clip.uri)
-        if (applied) update.remove(ACTIVE)
+        if (applied) update.putString(ACTIVE, replacement?.json()?.toString())
         if (draft().clip.uri == clip.uri) {
-            val fallback = if (applied) demo() else current(false).clip
+            val fallback = if (applied) replacement?.clip ?: demo() else current(false).clip
             val restored = remaining.find { it.clip.uri == fallback.uri }
             if (restored == null) update.remove(DRAFT)
             else update.putString(DRAFT, restored.json().toString())
@@ -123,19 +149,30 @@ class WallpaperStore(context: Context) {
         prefs.edit().putString(PENDING, selection.json().toString()).apply()
     }
 
+    fun hasPendingPreview() = prefs.contains(PENDING)
+
+    internal fun pin(update: SharedPreferences.Editor, uri: String) {
+        val current = library().find { it.clip.uri == uri } ?: return
+        update.putString(ACTIVE, current.json().toString())
+    }
+
     fun acceptPreview() {
         val pending = prefs.getString(PENDING, null) ?: return
-        prefs.edit().putString(ACTIVE, pending).remove(PENDING).apply()
+        // Re-applying identical settings is an explicit retry, e.g. after renewing a URI grant.
+        prefs.edit().putString(ACTIVE, pending).remove(PENDING)
+            .putInt(APPLY_REVISION, prefs.getInt(APPLY_REVISION, 0) + 1).apply()
     }
 
     fun cancelPreview() {
         prefs.edit().remove(PENDING).apply()
     }
 
-    fun observe(onChanged: () -> Unit): () -> Unit {
+    fun observe(onApplied: () -> Unit = {}, onChanged: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == ACTIVE || key == PENDING || key == SAVER || key == PROFILE ||
-                key == AUTO || key == THRESHOLD) onChanged()
+            when (key) {
+                APPLY_REVISION -> onApplied()
+                ACTIVE, PENDING, SAVER, PROFILE, AUTO, THRESHOLD, MOTION -> onChanged()
+            }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -229,7 +266,9 @@ class WallpaperStore(context: Context) {
         const val FAVORITES = "favorites"
         const val DRAFT = "draft"
         const val ACTIVE = "active"
+        const val APPLY_REVISION = "applyRevision"
         const val PENDING = "pending"
+        const val MOTION = "motion"
         const val PROFILE = "quality"
         const val AUTO = "automatic"
         const val THRESHOLD = "threshold"

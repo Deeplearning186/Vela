@@ -212,7 +212,7 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
                 .selectable(selected, role = if (choosing) Role.Checkbox else Role.RadioButton) {
                     if (choosing) checked = ArrayList(if (selected) checked - clip.uri else checked + clip.uri)
                     else {
-                        if (!selected) model.edit(saved)
+                        model.select(saved)
                         close()
                     }
                 }.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -234,7 +234,7 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
                 }
                 if (choosing) Checkbox(selected, null, Modifier.padding(14.dp))
                 else FavoriteButton(clip.uri in model.favorites) { model.toggleFavorite(clip) }
-                if (!choosing && !model.store.isBuiltIn(clip) && clip.uri != applied) {
+                if (!choosing && !model.store.isBuiltIn(clip)) {
                     RoundButton(R.drawable.ic_bin, "Remove ${clip.title}", iconSize = 19) { removing = clip }
                 }
             }
@@ -296,11 +296,23 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
             dismissButton = { TextButton({ delete = false }) { Text("Cancel") } })
     }
     removing?.let { clip ->
+        val replacement = if (clip.uri == applied) model.library.first { model.store.isBuiltIn(it.clip) } else null
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${clip.title}?") },
-            text = { Text("This removes the wallpaper and its edits from Vela. Your original file stays on your device.") },
-            confirmButton = { TextButton({ model.remove(clip); removing = null }) { Text("Remove") } },
+            text = {
+                val warning = when {
+                    replacement == null -> ""
+                    model.playlist.enabled -> "Meadow will replace this wallpaper as the playlist fallback. "
+                    else -> "This is your current wallpaper. Switch to Meadow, or cancel and apply another wallpaper first. "
+                }
+                Text(warning + "Removing it deletes its edits from Vela. Your original file stays on your device.")
+            },
+            confirmButton = {
+                TextButton({ model.remove(clip, replacement); removing = null }) {
+                    Text(if (replacement == null) "Remove" else "Use Meadow and remove")
+                }
+            },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }

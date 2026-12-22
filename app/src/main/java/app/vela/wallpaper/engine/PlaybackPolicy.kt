@@ -18,6 +18,13 @@ internal fun effectiveQuality(
 
 internal enum class PlaybackMode { RELEASE, HOLD, PLAY }
 
+// Older imports don't have an FPS measurement. Forcing them through a frame-drop
+// shader can break otherwise playable clips and is unnecessary for normal Fill.
+internal fun frameDropTarget(sourceFps: Float, speed: Float, targetFps: Int?): Float? {
+    val cap = (targetFps ?: return null) / speed
+    return cap.takeIf { sourceFps > cap + .1f }
+}
+
 internal fun playbackMode(
     hasSurface: Boolean,
     visible: Boolean,

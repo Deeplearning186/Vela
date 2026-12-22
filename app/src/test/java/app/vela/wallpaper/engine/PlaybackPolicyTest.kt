@@ -2,10 +2,63 @@ package app.vela.wallpaper.engine
 
 import app.vela.wallpaper.data.Quality
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackPolicyTest {
+    @Test
+    fun oldImportsDoNotRequireAFrameDropShaderForMissingFps() {
+        for (tier in Quality.entries) {
+            assertNull(frameDropTarget(0f, 1f, tier.fps))
+        }
+        assertNull(frameDropTarget(24f, 1f, 30))
+        assertNull(frameDropTarget(60f, .5f, 30))
+        assertNull(frameDropTarget(120f, 1f, null))
+        assertEquals(15f, frameDropTarget(24f, 2f, 30))
+        assertEquals(30f, frameDropTarget(60f, 1f, 30))
+    }
+
+    @Test
+    fun recoveryCannotSpinOnBatteryBroadcastsOrPermanentFailures() {
+        val state = PlaybackRecovery()
+        for (i in 0..2) {
+            assertTrue(state.canPrepare)
+            state.started(0)
+            assertTrue(checkNotNull(state.failed(10)) > 0)
+            assertFalse(state.canPrepare)
+            assertNull(state.failed(20))
+            state.retry()
+            assertEquals(i >= 1, state.direct)
+        }
+        state.started(0)
+        assertNull(state.failed(10))
+        assertFalse(state.canPrepare)
+        state.retry()
+        assertFalse(state.canPrepare)
+        state.reset()
+        assertTrue(state.canPrepare)
+        assertFalse(state.direct)
+    }
+
+    @Test
+    fun newSurfaceCancelsBackoffAndStablePlaybackRenewsRetryBudget() {
+        val state = PlaybackRecovery()
+        state.started(0)
+        val firstDelay = state.failed(10)
+        state.reset()
+        assertTrue(state.canPrepare)
+        repeat(2) {
+            state.started(0)
+            state.failed(10)
+            state.retry()
+        }
+        state.started(50)
+        assertEquals(firstDelay, state.failed(65_000))
+        assertTrue(state.direct)
+    }
+
     @Test
     fun lowBatteryUsesEcoOnlyWhenUnpluggedAndTheRuleIsEnabled() {
         fun profile(percent: Int, threshold: Int = 15, charging: Boolean = false) =

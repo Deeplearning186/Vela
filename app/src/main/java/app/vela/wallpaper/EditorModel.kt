@@ -3,6 +3,7 @@ package app.vela.wallpaper
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -13,6 +14,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,11 +35,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var automatic by mutableStateOf(store.automatic)
         private set
-    var threshold by mutableStateOf(store.threshold)
+    var threshold by mutableIntStateOf(store.threshold)
         private set
     var progress by mutableStateOf("")
         private set
     var selection by mutableStateOf(store.draft())
+        private set
+    var previewGeneration by mutableIntStateOf(0)
         private set
     var library by mutableStateOf(store.library())
         private set
@@ -50,9 +54,11 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var previous by mutableStateOf<Selection?>(null)
         private set
     var active by mutableStateOf(false)
+    var lockOnly by mutableStateOf(false)
+    var checkingPicker by mutableStateOf(false)
+        private set
     var applied by mutableStateOf(store.current(false))
         private set
-    var genericChooser = false
     var autoplay by mutableStateOf(store.autoplay)
         private set
     var motion by mutableStateOf(store.motion)
@@ -94,12 +100,21 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 // One preview change for the entire batch, even if multiple batches were saved.
                 if (added > 0) {
                     previous = null
+                    val retained = updated.mapTo(hashSetOf()) { it.clip.uri }
+                    val removed = library.filterNot { it.clip.uri in retained }
+                    if (removed.isNotEmpty()) viewModelScope.launch {
+                        removed.forEach { importer.forget(it.clip) }
+                    }
                     library = updated
-                    selection = updated.first()
+                    selection = store.draft()
+                    favorites = store.favorites
+                    collections = queue.collections
+                    applied = store.current(false)
+                    previewGeneration++
                 }
             }
             if (added == 0) result.firstDuplicate?.let { duplicate ->
-                library.find { it.clip.uri == duplicate.uri }?.let { edit(it) }
+                library.find { it.clip.uri == duplicate.uri }?.let { select(it) }
             }
             when {
                 result.added == 0 && result.failed == 0 && result.duplicates == 0 ->
@@ -185,6 +200,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         store.favorites = favorites
     }
 
+    fun select(saved: Selection) {
+        if (selection != saved) edit(saved)
+        // Re-selecting a clip can renew its document grant or retry a failed decoder.
+        previewGeneration++
+    }
+
     fun edit(next: Selection) {
         previous = selection.takeIf { it.clip == next.clip && it.settings != next.settings }
         selection = next.copy(settings = next.settings.copy(pauseOnSaver = store.pauseOnSaver))
@@ -229,9 +250,15 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun stopPlaylist() = savePlaylist(playlist.copy(enabled = false))
 
+    fun keepCurrentWallpaper() {
+        queue.stopAtCurrent()
+        playlist = queue.playlist
+        applied = store.current(false)
+    }
+
     fun nextInPlaylist() {
         val result = queue.resolve(applied, library, favorites, skip = true)
-        edit(result.selection)
+        if (result.count > 0) select(result.selection)
     }
 
     fun collection(name: String, members: Set<String>) {
@@ -239,6 +266,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             else collections + (name to members.toList())
         collections = queue.collections
         playlist = queue.playlist
+        applied = store.current(false)
     }
 
     fun copyStyle(uris: Set<String>) {
@@ -261,6 +289,32 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         library = store.library()
     }
 
+    fun stagePreview() {
+        val preview = if (playlist.enabled) queue.resolve(applied, library, favorites).selection else selection
+        store.stage(preview)
+    }
+
+    fun finishPicker(confirmed: Boolean, isActive: () -> Boolean) = viewModelScope.launch {
+        // Some launchers report cancellation before WallpaperManager reflects the new
+        // service. On API 36+ the engine may already have committed this preview.
+        fun appliedBySystem() = confirmed || !store.hasPendingPreview() || isActive()
+        checkingPicker = true
+        try {
+            for (wait in listOf(0L, 100L, 250L, 500L)) {
+                delay(wait)
+                if (appliedBySystem()) {
+                    accept()
+                    return@launch
+                }
+            }
+            store.cancelPreview()
+            if (playlist.enabled) stopPlaylist()
+            active = false
+        } finally {
+            checkingPicker = false
+        }
+    }
+
     fun accept() {
         store.acceptPreview()
         applied = store.current(false)
@@ -268,8 +322,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         active = true
     }
 
-    fun remove(clip: Clip) {
-        if (!store.remove(clip, protectApplied = active)) {
+    fun remove(clip: Clip, replacement: Selection? = null) {
+        if (!store.remove(clip, protectApplied = active, replacement = replacement)) {
             message("Choose a different wallpaper before removing this wallpaper.")
             return
         }

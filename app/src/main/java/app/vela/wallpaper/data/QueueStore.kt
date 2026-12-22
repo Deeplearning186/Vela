@@ -2,6 +2,8 @@ package app.vela.wallpaper.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
+import java.time.LocalTime
 import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,8 +22,12 @@ class QueueStore(context: Context) {
             val previous = playlist
             if (previous == value) return
             val update = prefs.edit().putString(PLAYLIST, value.json().toString())
-            if (previous.copy(doubleTap = value.doubleTap) != value) {
+            val hour = LocalTime.now().hour
+            if (!previous.enabled || !value.enabled || previous.sourceAt(hour) != value.sourceAt(hour)) {
                 update.remove(CURRENT).remove(SINCE)
+            } else if (previous.intervalMinutes != value.intervalMinutes) {
+                // Restart the timer without jumping back to the first clip or reshuffling.
+                update.remove(SINCE)
             }
             update.apply()
         }
@@ -48,14 +54,38 @@ class QueueStore(context: Context) {
                     night = current.night.takeIf(::present) ?: ALL,
                 )
                 update.putString(PLAYLIST, cleaned.json().toString())
-                if (!cleaned.enabled) update.remove(CURRENT).remove(SINCE)
+                if (current.enabled && !cleaned.enabled) freezeCurrent(update)
             }
             update.apply()
         }
 
+    /** Explicit Stop pins what was last shown, even if a timer elapsed while the editor was open. */
+    fun stopAtCurrent() {
+        val current = playlist
+        if (!current.enabled) return
+        prefs.edit {
+            putString(PLAYLIST, current.copy(enabled = false).json().toString())
+            freezeCurrent(this)
+        }
+    }
+
+    private fun freezeCurrent(update: SharedPreferences.Editor) {
+        prefs.getString(CURRENT, null)?.let { WallpaperStore(app).pin(update, it) }
+        update.remove(CURRENT).remove(SINCE)
+    }
+
     fun remove(uri: String) {
         val groups = collections
         if (groups.values.any { uri in it }) collections = groups.mapValues { it.value - uri }
+    }
+
+    internal fun relink(update: SharedPreferences.Editor, repairs: Map<String, Clip>) {
+        val groups = collections.mapValues { (_, members) ->
+            members.map { repairs[it]?.uri ?: it }.distinct()
+        }
+        update.putString(COLLECTIONS, groups.json().toString())
+        val current = prefs.getString(CURRENT, null) ?: return
+        repairs[current]?.let { update.putString(CURRENT, it.uri) }
     }
 
     fun resolve(

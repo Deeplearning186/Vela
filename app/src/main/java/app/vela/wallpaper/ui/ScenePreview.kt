@@ -25,9 +25,9 @@ internal fun ScenePreview(selection: Selection, state: PreviewState, hold: Boole
     val context = LocalContext.current
     val scene = selection.settings.scene
     val photo = selection.clip.photo
-    var bitmap by remember(selection.clip, state.retry) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(state, state.retry) { mutableStateOf<Bitmap?>(null) }
     if (photo) {
-        LaunchedEffect(selection.clip, state.retry) {
+        LaunchedEffect(state, state.retry) {
             state.ready = false
             state.error = null
             try {

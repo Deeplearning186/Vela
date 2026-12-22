@@ -90,10 +90,19 @@ internal class SceneMotion(context: Context, private val invalidate: () -> Unit 
         }
         if (playing && parallax && !listening && sensor != null) {
             centered = false
-            listening = sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME) == true
+            listening = try {
+                sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME) == true
+            } catch (_: RuntimeException) {
+                // Tilt is optional. Some devices deny sensor access in the background.
+                false
+            }
         } else if ((!playing || !parallax) && listening) {
             listening = false
-            sensors?.unregisterListener(this)
+            try {
+                sensors?.unregisterListener(this)
+            } catch (_: RuntimeException) {
+                // Events are ignored once listening is false.
+            }
         }
         if (!parallax) {
             dx = 0f

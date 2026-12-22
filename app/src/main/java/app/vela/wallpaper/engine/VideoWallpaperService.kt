@@ -10,19 +10,23 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.util.Log
 import android.util.Size
 import android.view.SurfaceHolder
 import android.view.GestureDetector
 import android.view.MotionEvent
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import app.vela.wallpaper.data.PlaybackSettings
 import app.vela.wallpaper.data.Quality
 import app.vela.wallpaper.data.QueueStore
 import app.vela.wallpaper.data.Selection
 import app.vela.wallpaper.data.WallpaperStore
+
+private const val TAG = "VelaWallpaper"
 
 class VideoWallpaperService : WallpaperService() {
     private val store by lazy { WallpaperStore(this) }
@@ -81,20 +85,35 @@ class VideoWallpaperService : WallpaperService() {
         private var size: Size? = null
         private var player: ExoPlayer? = null
         private var positionMs = 0L
-        private var usingDemo = false
-        private var failed = false
+        private var screenOff = false
+        private var settingsChanged = true
+        private var reapply = false
+        private var attempt = 0L
+        private val recovery = PlaybackRecovery()
+        private val retry = Runnable {
+            recovery.retry()
+            updatePlayback()
+        }
         private val powerReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = updatePlayback()
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> screenOff = true
+                    Intent.ACTION_SCREEN_ON -> screenOff = false
+                }
+                updatePlayback()
+            }
         }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            setOffsetNotificationsEnabled(false)
             selection = store.current(isPreview)
-            // Android can synchronously dispatch onSurfaceChanged when this flag is set.
-            // Register once, then gate the handlers as the playlist and scene change.
+            // Android can synchronously dispatch onSurfaceChanged when these flags are set.
+            setOffsetNotificationsEnabled(false)
             setTouchEventsEnabled(true)
-            unsubscribe = store.observe { scheduleRefresh() }
+            unsubscribe = store.observe(onApplied = {
+                reapply = true
+                scheduleRefresh()
+            }) { scheduleRefresh() }
             unsubscribeQueue = queue.observe { if (visible) scheduleRefresh() }
             val events = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -107,19 +126,26 @@ class VideoWallpaperService : WallpaperService() {
             ContextCompat.registerReceiver(
                 this@VideoWallpaperService, powerReceiver, events, ContextCompat.RECEIVER_NOT_EXPORTED,
             )
-            if (Build.VERSION.SDK_INT >= 29) stopThermalMonitor = monitorHeat()
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    stopThermalMonitor = monitorHeat()
+                } catch (_: RuntimeException) {
+                    Log.w(TAG, "Thermal monitoring unavailable")
+                }
+            }
         }
 
         @RequiresApi(29)
         private fun monitorHeat(): () -> Unit {
-            warm = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
-            overheated = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            val initial = power.currentThermalStatus
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
                 warm = status >= PowerManager.THERMAL_STATUS_MODERATE
                 overheated = status >= PowerManager.THERMAL_STATUS_SEVERE
                 updatePlayback()
             }
             power.addThermalStatusListener(listener)
+            warm = initial >= PowerManager.THERMAL_STATUS_MODERATE
+            overheated = initial >= PowerManager.THERMAL_STATUS_SEVERE
             return { power.removeThermalStatusListener(listener) }
         }
 
@@ -127,19 +153,13 @@ class VideoWallpaperService : WallpaperService() {
             super.onSurfaceChanged(holder, format, width, height)
             val next = if (height > 0 && width > 0) Size(width, height) else null
             if (next != size) {
-                releasePlayer()
+                resetSession()
                 size = next
             }
             updatePlayback()
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
-            // A temporary decoder shortage may have sent the last session to fallback.
-            if (visible && !this.visible && (usingDemo || failed)) {
-                usingDemo = false
-                failed = false
-                positionMs = 0L
-            }
             this.visible = visible
             updatePlayback()
         }
@@ -153,6 +173,7 @@ class VideoWallpaperService : WallpaperService() {
         }
 
         private fun scheduleRefresh() {
+            settingsChanged = true
             main.removeCallbacks(refresh)
             main.post(refresh)
         }
@@ -162,17 +183,29 @@ class VideoWallpaperService : WallpaperService() {
             main.removeCallbacks(refresh)
             val mode = playbackMode(
                 hasSurface = size != null && surfaceHolder.surface.isValid,
-                visible = visible, interactive = power.isInteractive, overheated = overheated,
+                visible = visible, interactive = !screenOff && power.isInteractive, overheated = overheated,
                 powerSave = power.isPowerSaveMode, pauseOnSaver = store.pauseOnSaver,
             )
             if (mode == PlaybackMode.RELEASE) {
                 running = false
-                main.removeCallbacks(handoff)
-                fading = false
-                releasePlayer()
+                resetSession()
                 return
             }
             val play = mode == PlaybackMode.PLAY
+            // Battery and clock broadcasts must not advance a frozen playlist, restart
+            // the decoder at a different quality or force an effect change as we dim.
+            if (!play && !settingsChanged && !fading && (player != null || photo != null)) {
+                if (running) {
+                    try {
+                        setPlaying(false)
+                    } catch (error: RuntimeException) {
+                        onFailure(error.javaClass.simpleName)
+                    }
+                }
+                return
+            }
+            if (fading && play && !reapply) return
+            settingsChanged = false
             val config = queue.playlist
             val fallback = store.current(isPreview)
             val result = if (config.enabled) queue.resolve(fallback, store.library(), store.favorites) else null
@@ -182,8 +215,7 @@ class VideoWallpaperService : WallpaperService() {
                 store.threshold, battery.isCharging, warm)
             val fade = config.enabled && store.motion && android.animation.ValueAnimator.areAnimatorsEnabled()
             // Let the outgoing scene dim before recycling its one decoder.
-            if (fading && play) return
-            if (running && play && transitions && fade && !usingDemo &&
+            if (running && play && transitions && fade && !reapply &&
                 selection.clip.uri != next.clip.uri && (photo != null || scene != null)) {
                 fading = true
                 scene?.fadeOut(220)
@@ -191,98 +223,132 @@ class VideoWallpaperService : WallpaperService() {
                 main.postDelayed(handoff, 225)
                 return
             }
-            if (fading) {
-                main.removeCallbacks(handoff)
-                fading = false
-                releasePlayer()
-            }
-            if (selection != next || quality != profile || transitions != fade) {
-                releasePlayer()
-                if (usingDemo || selection.clip.uri != next.clip.uri ||
+            if (reapply || fading || selection != next || quality != profile || transitions != fade) {
+                resetSession()
+                if (reapply || selection.clip.uri != next.clip.uri ||
                     selection.settings.startMs != next.settings.startMs ||
                     selection.settings.endMs != next.settings.endMs) positionMs = 0L
                 selection = next
                 quality = profile
                 transitions = fade
-                usingDemo = false
-                failed = false
+                reapply = false
             }
-            running = play
             val style = selection.settings.scene
             skipOnTap = config.enabled && config.doubleTap
             touchEffects = style.ripple || style.interactive
             if (play) result?.delayMs?.let { main.postDelayed(refresh, it.coerceAtLeast(1L)) }
-            if (failed) return
-            if (player == null && photo == null) preparePlayer()
+            if (!recovery.canPrepare) return
+            try {
+                if (player == null && photo == null) preparePlayer(play)
+                setPlaying(play)
+            } catch (error: RuntimeException) {
+                onFailure(error.javaClass.simpleName)
+            }
+        }
+
+        private fun setPlaying(play: Boolean) {
+            running = play
             player?.playWhenReady = play
             scene?.play(play)
             photo?.play(play)
         }
 
-        private fun preparePlayer() {
-            val clip = if (usingDemo) store.demo() else selection.clip
-            val settings = if (usingDemo) PlaybackSettings() else selection.settings
-            try {
-                val target = size ?: return
-                if (clip.photo) {
-                    lateinit var image: PhotoWallpaper
-                    image = PhotoWallpaper(this@VideoWallpaperService, surfaceHolder, selection, quality.fps) {
-                        main.post { if (photo === image) onFailure() }
+        private fun preparePlayer(play: Boolean) {
+            val target = size ?: return
+            val (clip, settings) = selection
+            val token = ++attempt
+            recovery.started(SystemClock.uptimeMillis())
+            // Media3 can dispatch multiple errors during teardown. Only the owning
+            // attempt may schedule recovery, and never from inside a player callback.
+            fun failed(reason: String) {
+                main.post { if (!destroyed && token == attempt) onFailure(reason) }
+            }
+            if (clip.photo) {
+                val fps = if (recovery.direct) Quality.ECO.fps else quality.fps
+                val image = PhotoWallpaper(this@VideoWallpaperService, surfaceHolder, selection, fps,
+                    onFirstFrame = { if (!isPreview && token == attempt) PlaybackNotice.ready(false) }) {
+                    failed("photo unavailable")
+                }
+                photo = image
+                if (transitions && play) image.fadeIn(340)
+                return
+            }
+            if (!recovery.direct && (settings.scene.enabled || transitions)) {
+                scene = VideoScene(this@VideoWallpaperService, selection, target, quality.fps)
+                if (transitions && play) scene?.fadeIn(340)
+            }
+            val video = createVideoPlayer(this@VideoWallpaperService, clip, settings, target,
+                targetFps = quality.fps, overlays = scene?.effects().orEmpty(),
+                directPlayback = recovery.direct, onFailure = ::failed)
+            player = video
+            if (!isPreview) {
+                video.addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        if (token == attempt) PlaybackNotice.ready(recovery.direct)
                     }
-                    photo = image
-                    if (transitions && running) image.fadeIn(340)
-                    return
-                }
-                if (!usingDemo && (settings.scene.enabled || transitions)) {
-                    scene = VideoScene(this@VideoWallpaperService, selection, target, quality.fps).also {
-                        it.play(running)
-                        if (transitions && running) it.fadeIn(340)
-                    }
-                }
-                lateinit var created: ExoPlayer
-                created = createVideoPlayer(this@VideoWallpaperService, clip, settings, target,
-                    targetFps = if (usingDemo) null else quality.fps, overlays = scene?.effects().orEmpty()) {
-                    // Don't release a player while Media3 is dispatching its events.
-                    main.post { if (player === created) onFailure() }
-                }
-                player = created
-                created.setVideoSurfaceHolder(surfaceHolder)
-                if (positionMs > 0L) created.seekTo(positionMs)
-                created.prepare()
-            } catch (_: RuntimeException) {
-                onFailure()
+                })
+            }
+            video.setVideoSurfaceHolder(surfaceHolder)
+            if (positionMs in 1 until selection.lengthMs) video.seekTo(positionMs)
+            video.prepare()
+        }
+
+        private fun onFailure(reason: String) {
+            val handoffDue = fading
+            releasePlayer()
+            positionMs = 0L
+            // Never substitute Meadow for a missing file, a busy decoder or a lost
+            // surface. On repeated failures bypass GL, keeping the URI, trim and speed.
+            if (handoffDue) return
+            if (!visible || screenOff || !power.isInteractive || !surfaceHolder.surface.isValid) {
+                resetSession()
+                return
+            }
+            val delay = recovery.failed(SystemClock.uptimeMillis())
+            if (delay != null) {
+                Log.w(TAG, "Retrying selected wallpaper in ${delay}ms ($reason)")
+                main.postDelayed(retry, delay)
+            } else {
+                Log.w(TAG, "Wallpaper unavailable after retries ($reason)")
+                if (!isPreview) PlaybackNotice.unavailable()
             }
         }
 
-        private fun onFailure() {
+        private fun resetSession() {
+            main.removeCallbacks(handoff)
+            main.removeCallbacks(retry)
+            fading = false
+            recovery.reset()
             releasePlayer()
-            positionMs = 0L
-            // A file can disappear or lose its URI grant. Do not overwrite the user's
-            // selection, and never spin retrying a decoder that is unavailable.
-            if (usingDemo) {
-                failed = true
-                return
+        }
+
+        private inline fun cleanup(action: () -> Unit) {
+            try {
+                action()
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Cleanup failed: ${error.javaClass.simpleName}")
             }
-            usingDemo = true
-            updatePlayback()
         }
 
         private fun releasePlayer() {
-            photo?.release()
+            ++attempt
+            val image = photo
+            val video = player
+            val effects = scene
             photo = null
-            player?.let {
-                player = null
-                positionMs = it.currentPosition.coerceAtLeast(0L)
-                it.release()
-            }
-            scene?.release()
+            player = null
             scene = null
+            cleanup { image?.release() }
+            if (video != null) {
+                cleanup { positionMs = video.currentPosition.coerceAtLeast(0L) }
+                cleanup { video.release() }
+            }
+            cleanup { effects?.release() }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             size = null
             updatePlayback()
-            failed = false
             super.onSurfaceDestroyed(holder)
         }
 
@@ -290,8 +356,8 @@ class VideoWallpaperService : WallpaperService() {
             destroyed = true
             unsubscribe?.invoke()
             unsubscribeQueue?.invoke()
-            stopThermalMonitor?.invoke()
-            unregisterReceiver(powerReceiver)
+            cleanup { stopThermalMonitor?.invoke() }
+            cleanup { unregisterReceiver(powerReceiver) }
             releasePlayer()
             main.removeCallbacksAndMessages(null)
             super.onDestroy()

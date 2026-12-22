@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import app.vela.wallpaper.engine.PlaybackNotice
 import app.vela.wallpaper.engine.VideoWallpaperService
 import app.vela.wallpaper.ui.Editor
 import app.vela.wallpaper.ui.VelaTheme
@@ -35,19 +36,20 @@ class MainActivity : ComponentActivity() {
         if (it != null) model.restore(it)
     }
     private val systemPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        // Some launchers return RESULT_CANCELED even when a new wallpaper was set.
-        val active = isVelaActive()
-        if (active || (!model.genericChooser && it.resultCode == Activity.RESULT_OK)) {
-            model.accept()
-        } else {
-            model.store.cancelPreview()
-            if (!active && model.playlist.enabled) model.stopPlaylist()
-        }
-        model.active = active
+        finishPicker(it.resultCode == Activity.RESULT_OK)
+    }
+    // A generic chooser can report success after setting a different service. Separate
+    // launchers preserve this distinction even if Android recreates the editor mid-pick.
+    private val genericChooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        finishPicker(false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Recover a lost result only if Android actually activated Vela. During
+        // normal activity recreation the result registry still owns the pending pick.
+        if ((savedInstanceState == null || savedInstanceState.getBoolean("checkingPicker")) &&
+            !model.checkingPicker && model.store.hasPendingPreview()) finishPicker(false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(getColor(R.color.paper), getColor(R.color.fern)),
@@ -66,6 +68,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("checkingPicker", model.checkingPicker)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun finishPicker(confirmed: Boolean) {
+        val manager = wallpaper
+        val service = component
+        model.finishPicker(confirmed) { manager.destination(service) != null }
+    }
+
     private fun pick(launch: () -> Unit) {
         try {
             launch()
@@ -76,20 +89,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        model.active = isVelaActive()
+        val destination = wallpaper.destination(component)
+        model.active = destination != null
+        val lockOnly = destination == WallpaperManager.FLAG_LOCK
+        if (lockOnly && !model.lockOnly) {
+            model.message("Vela is on your lock screen only. To add it to Home, open Settings → Choose wallpaper screens.")
+        }
+        model.lockOnly = lockOnly
+        PlaybackNotice.consume()?.let { model.message(it) }
     }
-
-    private fun isVelaActive() = runCatching {
-        wallpaper.wallpaperInfo?.component == component ||
-            (Build.VERSION.SDK_INT >= 34 &&
-                wallpaper.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.component == component)
-    }.getOrDefault(false)
 
     private fun pickerIntent() = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
         .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component)
 
     // Reopen Android's destination picker for the applied video, leaving any draft alone.
     private fun openScreens() {
+        model.store.cancelPreview()
         try {
             startActivity(pickerIntent())
         } catch (_: ActivityNotFoundException) {
@@ -105,18 +120,16 @@ class MainActivity : ComponentActivity() {
             model.message("Wallpaper changes are disabled on this device.")
             return
         }
-        model.store.stage(model.selection)
-        if (isVelaActive()) {
+        model.stagePreview()
+        if (wallpaper.destination(component) != null) {
             model.accept()
             return
         }
-        model.genericChooser = false
         try {
             systemPreview.launch(pickerIntent())
         } catch (_: ActivityNotFoundException) {
             try {
-                model.genericChooser = true
-                systemPreview.launch(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                genericChooser.launch(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
                 model.message("Select Vela in the live wallpaper picker.")
             } catch (_: ActivityNotFoundException) {
                 unavailable()
@@ -133,4 +146,12 @@ class MainActivity : ComponentActivity() {
         if (!model.active && model.playlist.enabled) model.stopPlaylist()
         model.message("This device couldn’t open the live wallpaper picker.")
     }
+}
+
+private fun WallpaperManager.destination(component: ComponentName): Int? = when {
+    runCatching { wallpaperInfo?.component }.getOrNull() == component -> WallpaperManager.FLAG_SYSTEM
+    Build.VERSION.SDK_INT >= 34 && runCatching {
+        getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.component
+    }.getOrNull() == component -> WallpaperManager.FLAG_LOCK
+    else -> null
 }

@@ -89,6 +89,10 @@ private fun Settings(model: EditorModel, screens: () -> Unit, backup: (Boolean) 
     Setting("Autoplay previews", "Start motion when you open a wallpaper.", model.autoplay, model::autoplay)
     if (model.active) {
         Spacer(Modifier.height(8.dp))
+        if (model.lockOnly) {
+            Text("Vela is on your lock screen only.", color = Soft, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+        }
         ActionButton("Choose wallpaper screens", R.drawable.ic_wallpaper, primary = false, onClick = screens)
     }
     Section("Playback & power")

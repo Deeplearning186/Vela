@@ -66,7 +66,7 @@ private fun Workspace(model: EditorModel, choose: (Boolean) -> Unit, apply: () -
         }
     }
     val selection = model.adjustment ?: model.selection
-    val preview = remember(selection.clip.uri) { PreviewState(model.autoplay) }
+    val preview = remember(selection.clip, model.previewGeneration) { PreviewState(model.autoplay) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(model) { model.messages.collect { snack.showSnackbar(it) } }
     BackHandler(model.tool != null || full) {
@@ -102,17 +102,17 @@ private fun Workspace(model: EditorModel, choose: (Boolean) -> Unit, apply: () -
                     ActionButton(
                         when {
                             model.playlist.enabled -> "Use only this wallpaper"
-                            applied -> "Change screens"
+                            applied -> "Reapply wallpaper"
                             model.active -> "Update wallpaper"
                             else -> "Set wallpaper"
                         },
                         R.drawable.ic_wallpaper,
                         enabled = preview.ready && preview.error == null,
                         height = if (small) 50 else 56,
-                        onClick = if (applied) screens else ({
+                        onClick = {
                             if (model.playlist.enabled) model.stopPlaylist()
                             apply()
-                        }),
+                        },
                     )
                     Spacer(Modifier.height(if (small) 12.dp else 18.dp))
                 }
@@ -164,14 +164,14 @@ private fun Workspace(model: EditorModel, choose: (Boolean) -> Unit, apply: () -
             choose = { sheet = null; choose(it) }, screens = { sheet = null; screens() },
             backup = { sheet = null; backup(it) }, apply = apply)
     }
-    if (model.loading) {
+    if (model.loading || model.checkingPicker) {
         Dialog(onDismissRequest = model::cancelOpen) {
             Column(Modifier.background(Panel, RoundedCornerShape(26.dp)).padding(26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
                 Spacer(Modifier.height(18.dp))
-                Text(model.progress, fontWeight = FontWeight.Bold)
-                TextButton(model::cancelOpen) { Text("Cancel") }
+                Text(if (model.checkingPicker) "Checking wallpaper…" else model.progress, fontWeight = FontWeight.Bold)
+                if (model.loading) TextButton(model::cancelOpen) { Text("Cancel") }
             }
         }
     }

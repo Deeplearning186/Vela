@@ -34,10 +34,12 @@ class WallpaperStoreTest {
         val active = store.current(false)
         store.edit(custom)
         store.stage(custom)
+        assertTrue(store.hasPendingPreview())
         assertEquals(custom, store.current(true))
         assertEquals(active, store.current(false))
         assertFalse(store.remove(custom.clip))
         store.cancelPreview()
+        assertFalse(store.hasPendingPreview())
         assertEquals(active, store.current(true))
         assertEquals(custom, WallpaperStore(isolated).draft())
         assertEquals(custom, WallpaperStore(isolated).library().first())
@@ -83,6 +85,52 @@ class WallpaperStoreTest {
         store.pauseOnSaver = false
         assertFalse(store.current(false).settings.pauseOnSaver)
         assertFalse(store.library().first().settings.pauseOnSaver)
+    }
+
+    @Test fun reapplyingTheSameClipSignalsRetryOnceAndCancelDoesNot() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            store.edit(custom)
+            var retries = 0
+            var changes = 0
+            val stop = store.observe(onApplied = { retries++ }) { changes++ }
+            try {
+                store.stage(custom)
+                store.acceptPreview()
+                assertFalse(store.hasPendingPreview())
+                store.stage(custom)
+                store.acceptPreview()
+                store.acceptPreview()
+                store.stage(custom)
+                store.cancelPreview()
+                assertEquals(2, retries)
+                val before = changes
+                store.motion = false
+                assertEquals(before + 1, changes)
+                assertEquals(2, retries)
+            } finally {
+                stop()
+            }
+        }
+    }
+
+    @Test fun deletingTheAppliedClipRequiresAnExistingReplacementAndRespectsPendingMedia() {
+        val other = custom.copy(clip = custom.clip.copy(uri = "content://docs/2", title = "Stream"))
+        store.edit(custom)
+        store.stage(custom)
+        store.acceptPreview()
+        assertFalse(store.remove(custom.clip, replacement = custom))
+        assertFalse(store.remove(custom.clip, replacement = other))
+        store.edit(other)
+        store.edit(custom)
+        store.stage(custom)
+        assertFalse(store.remove(custom.clip, replacement = other))
+        store.cancelPreview()
+        assertEquals(custom, store.current(false))
+        assertTrue(store.remove(custom.clip, replacement = other))
+        val reopened = WallpaperStore(isolated)
+        assertEquals(other, reopened.current(false))
+        assertEquals(other, reopened.draft())
+        assertEquals(listOf(other, Selection(store.demo())), reopened.library())
     }
 
     @Test fun motionPreferenceIsIndependentOfPlayback() {

@@ -33,6 +33,7 @@ fun createVideoPlayer(
     wallpaperSize: Size?,
     targetFps: Int? = null,
     overlays: List<Effect> = emptyList(),
+    directPlayback: Boolean = false,
     onFailure: (String) -> Unit,
 ): ExoPlayer {
     val app = context.applicationContext
@@ -52,10 +53,9 @@ fun createVideoPlayer(
     // transform and color filter so that dragging the dim slider never restarts playback.
     val adjustColor = settings.look != Look.ORIGINAL || settings.dim != 0
     val sourceFps = if (clip.uri.endsWith("/raw/meadow") && clip.uri.startsWith("android.resource:")) 24f else clip.frameRate
-    val cap = targetFps?.let { it / settings.speed }
-    val limit = cap != null && (sourceFps == 0f || sourceFps > cap + .1f)
-    val needsPresentation = wallpaperSize != null &&
-        (settings.fit || clip.rotation % 180 != 0 || adjustColor || limit || overlays.isNotEmpty())
+    val cap = frameDropTarget(sourceFps, settings.speed, targetFps)
+    val needsPresentation = wallpaperSize != null && !directPlayback &&
+        (settings.fit || clip.rotation % 180 != 0 || adjustColor || cap != null || overlays.isNotEmpty())
     val scaling = if (wallpaperSize != null && !needsPresentation) {
         C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
     } else {
@@ -80,10 +80,7 @@ fun createVideoPlayer(
             // Letterboxing a 4K landscape source to a portrait aspect alone would specify
             // an 8K+ output height. Bound the render target to the actual surface.
             val effects = mutableListOf<Effect>()
-            if (limit) effects.add(
-                if (sourceFps > 0f) FrameDropEffect.createSimpleFrameDropEffect(sourceFps, cap)
-                else FrameDropEffect.createDefaultFrameDropEffect(cap)
-            )
+            if (cap != null) effects.add(FrameDropEffect.createSimpleFrameDropEffect(sourceFps, cap))
             effects.add(Presentation.createForWidthAndHeight(wallpaperSize.width, wallpaperSize.height, layout))
             if (adjustColor) {
                 // Media3 combines both matrices in one shader. Allocate once per player.
