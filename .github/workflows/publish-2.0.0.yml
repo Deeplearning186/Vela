@@ -1,0 +1,47 @@
+name: Publish Vela 2.0.0 preview
+on:
+  push:
+    branches: ['codex/release-v2.0.0']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Deeplearning186/Vela' && github.ref == 'refs/heads/codex/release-v2.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the tested APK
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --header 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/Deeplearning186/Vela/git/blobs/8ce5a8bfeb22dfaf7471fd4eb0ad2c3bd03ec138' \
+            --output Vela-2.0.0.apk
+          echo '08ccf8e12df3b31c7d3154939738270bbebe09f57fd4715e07c1acce1313cbf5  Vela-2.0.0.apk' > Vela-2.0.0.apk.sha256
+          sha256sum --check Vela-2.0.0.apk.sha256
+      - name: Publish the signed APK and checksum for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'VELA_NOTES'
+          Vela 2.0.0 turns photos and videos into live wallpapers and lets you schedule a different collection for morning, afternoon and night.
+
+          - Try leaves, cherry blossoms, rain, snow, fireflies, clouds or sunlight. Adjust the speed and intensity under **Effects**.
+          - Open **Touch & clock** to enable tilt depth, ripples, particles and a live clock. Tilt depends on device sensors.
+          - Create collections in **My library → Select**. Start a playlist with timed changes, shuffle, fades and double-tap skipping on supported launchers.
+          - Import multiple photos and videos or a folder, skip duplicates, copy styles and manage private copies. Export and restore settings and playlists separately from media.
+          - Open **Settings → Dark mode** for a night palette. Choose Eco, Balanced or Ultra and set a battery threshold for automatic quality.
+
+          **Installation**
+
+          Download **Vela-2.0.0.apk** from Assets and open it on Android 8.0 or later with live wallpaper support. This preview uses the same Android debug signing certificate as version 1.3.0.
+
+          All 47 automated tests passed. The optimized APK was tested on an Android 15 emulator. [Test report](https://github.com/Deeplearning186/Vela/blob/v2.0.0/REPORT.md) · [Screenshots and instructions](https://github.com/Deeplearning186/Vela/blob/v2.0.0/README.md)
+
+          **APK SHA-256**
+
+          `08ccf8e12df3b31c7d3154939738270bbebe09f57fd4715e07c1acce1313cbf5`
+          VELA_NOTES
+          gh release create v2.0.0 Vela-2.0.0.apk Vela-2.0.0.apk.sha256 \
+            --repo Deeplearning186/Vela --target d81d286d2e0f7e49c9abc77f2b82fd5dde3b09c5 \
+            --prerelease --title 'Vela 2.0.0 · Living photos and playlists preview' --notes-file notes.md
