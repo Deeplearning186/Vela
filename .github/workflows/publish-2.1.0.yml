@@ -1,0 +1,47 @@
+name: Publish Vela 2.1.0 preview
+on:
+  push:
+    branches: ['codex/release-v2.1.0']
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Deeplearning186/Vela' && github.ref == 'refs/heads/codex/release-v2.1.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the tested APK
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --header 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/Deeplearning186/Vela/git/blobs/b74fa851feaf8aced44fdf57c1485d5eb0e9d5af' \
+            --output Vela-2.1.0.apk
+          echo 'e3213298cecbd2163bb7cdfc4a1abd7c7bde8170139ad0472c44713e144cf75a  Vela-2.1.0.apk' > Vela-2.1.0.apk.sha256
+          sha256sum --check Vela-2.1.0.apk.sha256
+      - name: Publish the signed APK and checksum for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'VELA_NOTES'
+          Vela 2.1.0 turns the wallpaper editor into a miniature forest studio. The sprout, cat, garden and six tools are original Blender models rendered as lightweight artwork.
+
+          <img src="https://raw.githubusercontent.com/Deeplearning186/Vela/v2.1.0/docs/vela.png" width="220" alt="Daylight editor"> <img src="https://raw.githubusercontent.com/Deeplearning186/Vela/v2.1.0/docs/night.png" width="220" alt="Night editor with a glowing lantern"> <img src="https://raw.githubusercontent.com/Deeplearning186/Vela/v2.1.0/docs/effects.png" width="220" alt="The new effects controls">
+
+          - Tap the sprout beside **Vela** or press and move across **My library** to see the layers shift.
+          - Open **Settings → Dark mode** to light the lantern. Turn off **Interface animations** to keep the miniatures still.
+          - Choose illustrated weather effects, adjust sliders and organize playlists by morning, afternoon and night. The artwork stays in the editor.
+
+          **Installation**
+
+          Download **Vela-2.1.0.apk** from Assets and install over 2.0.1 to keep your library. Both previews use the same Android debug signing certificate. Requires Android 8.0 or later with live wallpaper support.
+
+          All 62 automated tests passed. The signed update retained a 4K wallpaper through screen-off and wake on an Android 15 emulator. [Test report](https://github.com/Deeplearning186/Vela/blob/v2.1.0/REPORT.md) · [Instructions](https://github.com/Deeplearning186/Vela/blob/v2.1.0/README.md)
+
+          **APK SHA-256**
+
+          `e3213298cecbd2163bb7cdfc4a1abd7c7bde8170139ad0472c44713e144cf75a`
+          VELA_NOTES
+          gh release create v2.1.0 Vela-2.1.0.apk Vela-2.1.0.apk.sha256 \
+            --repo Deeplearning186/Vela --target 88f9f3a1bb06d739b4edfd97025983f235693895 \
+            --prerelease --title 'Vela 2.1.0 · Miniature forest studio preview' --notes-file notes.md
