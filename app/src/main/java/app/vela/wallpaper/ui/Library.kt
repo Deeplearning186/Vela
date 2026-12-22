@@ -1,5 +1,7 @@
 package app.vela.wallpaper.ui
 
+import android.text.format.Formatter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -69,10 +71,12 @@ internal fun LibraryCard(model: EditorModel, small: Boolean, visible: Boolean, o
     val count = model.library.size
     val hearts = model.favorites.size
     val animated = LocalMotion.current && visible
+    val garden = if (model.darkMode) listOf(Color(0xFF253F35), Color(0xFF2C4A42), Color(0xFF384F58))
+        else listOf(Color(0xFFE0ECD3), Color(0xFFEDF1D5), Color(0xFFF8EDBF))
     BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = if (small) 88.dp else 108.dp)
             .pressFeedback(source, .975f).clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0xFFE0ECD3), Color(0xFFEDF1D5), Color(0xFFF8EDBF))))
+            .background(Brush.horizontalGradient(garden))
             .border(1.dp, Color(0x242C6446), shape)
             .clickable(source, ripple(), role = Role.Button, onClick = open),
     ) {
@@ -87,7 +91,7 @@ internal fun LibraryCard(model: EditorModel, small: Boolean, visible: Boolean, o
                 Text("My library", Modifier.weight(1f, fill = false), fontFamily = DisplayFace,
                     fontWeight = FontWeight.Bold, fontSize = if (compact) 20.sp else 24.sp, letterSpacing = (-.6).sp)
                 Spacer(Modifier.width(5.dp))
-                Glyph(R.drawable.ic_arrow, size = 17, tint = Accent)
+                Glyph(R.drawable.ic_arrow, size = 17, tint = Leaf)
             }
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,18 +115,63 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
     var removing by remember { mutableStateOf<Clip?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var collection by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var checked by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var style by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    val members = remember(collection, model.collections) { collection?.let { model.collections[it]?.toSet() } }
+    val selectedUris = remember(checked) { checked.toSet() }
+    fun finishSelection() {
+        collection = editing
+        editing = null
+        choosing = false
+        query = ""
+        checked = emptyList()
+    }
     val applied = if (model.active) model.applied.clip.uri else null
     val shown = model.library.filter { item ->
-        item.clip.title.contains(query.trim(), ignoreCase = true) && when (filter) {
+        item.clip.title.contains(query.trim(), ignoreCase = true) && (members?.contains(item.clip.uri) ?: when (filter) {
             Filter.ALL -> true
             Filter.FAVORITES -> item.clip.uri in model.favorites
             Filter.IMPORTS -> !model.store.isBuiltIn(item.clip)
-        }
+        })
     }
     val motion = LocalMotion.current
     val list = rememberLazyListState()
-    LaunchedEffect(query, filter) { list.scrollToItem(0) }
-    LazyColumn(Modifier.weight(1f, fill = false).heightIn(min = 360.dp).fillMaxWidth(), state = list) {
+    LaunchedEffect(query, filter, collection, choosing) { list.scrollToItem(0) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (choosing) {
+            Text("${checked.size} selected", fontSize = 14.sp, color = Leaf, fontWeight = FontWeight.Bold)
+            val all = shown.isNotEmpty() && shown.all { it.clip.uri in selectedUris }
+            TextButton({
+                val uris = shown.map { it.clip.uri }.toSet()
+                checked = ArrayList(if (all) selectedUris - uris else selectedUris + uris)
+            }) { Text(if (all) "Clear" else "Select all") }
+            TextButton({ finishSelection() }) { Text("Cancel") }
+        } else {
+            TextButton({
+                editing = collection
+                checked = ArrayList(model.collections[collection].orEmpty())
+                choosing = true
+                if (collection != null) {
+                    filter = Filter.ALL
+                    collection = null
+                    query = ""
+                }
+            }) {
+                Glyph(R.drawable.ic_check, size = 17, tint = Leaf)
+                Spacer(Modifier.width(6.dp))
+                Text(if (collection == null) "Select" else "Edit collection")
+            }
+            if (collection == null) Text("Group wallpapers or apply a style", fontSize = 12.sp, color = Soft)
+            else TextButton({ delete = true }) { Text("Delete collection") }
+        }
+    }
+    LazyColumn(Modifier.weight(1f, fill = false).heightIn(min = 340.dp).fillMaxWidth(), state = list) {
         item {
             OutlinedTextField(value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
@@ -134,9 +183,13 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Filter.entries.forEach { option ->
-                    FilterChip(filter == option, { filter = option }, { Text(option.title) },
+                    FilterChip(collection == null && filter == option, { filter = option; collection = null }, { Text(option.title) },
                         shape = CircleShape, colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Accent, selectedLabelColor = Cream))
+                }
+                for (name in model.collections.keys) {
+                    FilterChip(collection == name, { collection = name }, { Text(name) }, shape = CircleShape,
+                        leadingIcon = { Glyph(R.drawable.ic_folder, size = 16, tint = Leaf) })
                 }
             }
         }
@@ -144,20 +197,24 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
             item {
                 Text(when {
                     query.isNotBlank() -> "No matches. Try another name."
+                    collection != null -> "Use Edit collection to add wallpapers."
                     filter == Filter.FAVORITES -> "Tap the heart on a wallpaper to save it here."
-                    else -> "Import a video to add it to your library."
+                    else -> "Import photos or videos to get started."
                 }, Modifier.padding(vertical = 24.dp), fontSize = 15.sp, color = Soft)
             }
         }
         items(shown, key = { it.clip.uri }) { saved ->
             val clip = saved.clip
-            val selected = clip.uri == model.selection.clip.uri
+            val selected = if (choosing) clip.uri in selectedUris else clip.uri == model.selection.clip.uri
             Row(Modifier.fillMaxWidth().then(if (motion) Modifier.animateItem() else Modifier)
                 .clip(RoundedCornerShape(16.dp))
                 .background(if (selected) Raised else Color.Transparent)
-                .selectable(selected, role = Role.RadioButton) {
-                    if (!selected) model.edit(saved)
-                    close()
+                .selectable(selected, role = if (choosing) Role.Checkbox else Role.RadioButton) {
+                    if (choosing) checked = ArrayList(if (selected) checked - clip.uri else checked + clip.uri)
+                    else {
+                        if (!selected) model.edit(saved)
+                        close()
+                    }
                 }.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(54.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(Background),
@@ -166,26 +223,83 @@ internal fun ColumnScope.Library(model: EditorModel, close: () -> Unit, choose: 
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(clip.title, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        color = if (selected) Accent else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        color = if (selected) Leaf else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(3.dp))
-                    Text(if (applied == clip.uri) "Current wallpaper"
-                        else "${clip.width} × ${clip.height}  •  ${durationText(saved.playTimeMs, saved.playTimeMs % 1000 != 0L)}",
-                        fontSize = 13.sp, color = Soft)
+                    val type = if (clip.photo) "Photo" else durationText(saved.playTimeMs, saved.playTimeMs % 1000 != 0L)
+                    Text(if (applied == clip.uri && !model.playlist.enabled) "Current wallpaper"
+                        else "${clip.width} × ${clip.height}  ·  $type", fontSize = 13.sp, color = Soft)
+                    if (clip.uri.startsWith("file:") && clip.bytes > 0) {
+                        Text("${Formatter.formatFileSize(LocalContext.current, clip.bytes)} copy", color = Soft, fontSize = 12.sp)
+                    }
                 }
-                FavoriteButton(clip.uri in model.favorites) { model.toggleFavorite(clip) }
-                if (!model.store.isBuiltIn(clip) && clip.uri != applied) {
+                if (choosing) Checkbox(selected, null, Modifier.padding(14.dp))
+                else FavoriteButton(clip.uri in model.favorites) { model.toggleFavorite(clip) }
+                if (!choosing && !model.store.isBuiltIn(clip) && clip.uri != applied) {
                     RoundButton(R.drawable.ic_bin, "Remove ${clip.title}", iconSize = 19) { removing = clip }
                 }
             }
         }
     }
     Spacer(Modifier.height(18.dp))
-    ActionButton("Import video", R.drawable.ic_add, onClick = choose)
+    if (!choosing) ActionButton("Import", R.drawable.ic_add, onClick = choose)
+    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) {
+            ActionButton("Copy style", null, primary = false, enabled = checked.isNotEmpty()) { style = true }
+        }
+        Box(Modifier.weight(1.2f)) {
+            ActionButton(if (editing == null) "Collection" else "Save", null, enabled = checked.isNotEmpty()) {
+                val name = editing
+                if (name == null) naming = true
+                else { model.collection(name, selectedUris); finishSelection() }
+            }
+        }
+    }
+    if (naming) {
+        var title by rememberSaveable { mutableStateOf("") }
+        val clean = title.trim()
+        val exists = model.collections.keys.any { it.equals(clean, ignoreCase = true) }
+        AlertDialog(onDismissRequest = { naming = false }, title = { Text("New collection") },
+            text = {
+                OutlinedTextField(title, { title = it.take(64) }, singleLine = true,
+                    label = { Text("Collection name") }, isError = exists,
+                    supportingText = {
+                        if (exists) Text("That name is already in use.")
+                        else if (clean.isNotEmpty() && !validCollectionName(clean)) Text("Choose a name different from the built-in filters.")
+                    })
+            },
+            confirmButton = { TextButton({
+                model.collection(clean, selectedUris)
+                editing = clean
+                naming = false
+                finishSelection()
+            }, enabled = validCollectionName(clean) && !exists) { Text("Create") } },
+            dismissButton = { TextButton({ naming = false }) { Text("Cancel") } })
+    }
+    if (style) {
+        AlertDialog(onDismissRequest = { style = false }, title = { Text("Copy style to ${checked.size}?") },
+            text = { Text("Use the framing, look, dimming, effects and video speed from ${model.selection.clip.title}. Each wallpaper keeps its own trim.") },
+            confirmButton = { TextButton({
+                model.copyStyle(selectedUris)
+                style = false
+                close()
+            }) { Text("Apply") } },
+            dismissButton = { TextButton({ style = false }) { Text("Cancel") } })
+    }
+    if (delete) {
+        AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete $collection?") },
+            text = { Text("Wallpapers stay in your library. A playlist using this collection will stop.") },
+            confirmButton = { TextButton({
+                collection?.let { model.collection(it, emptySet()) }
+                collection = null
+                delete = false
+            }) { Text("Delete") } },
+            dismissButton = { TextButton({ delete = false }) { Text("Cancel") } })
+    }
     removing?.let { clip ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${clip.title}?") },
-            text = { Text("This removes the video and its edits from Vela. Your original file stays on your device.") },
+            text = { Text("This removes the wallpaper and its edits from Vela. Your original file stays on your device.") },
             confirmButton = { TextButton({ model.remove(clip); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )

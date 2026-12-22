@@ -7,11 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.vela.wallpaper.data.Clip
-import app.vela.wallpaper.data.PlaybackSettings
-import app.vela.wallpaper.data.Selection
-import app.vela.wallpaper.data.VideoImporter
-import app.vela.wallpaper.data.WallpaperStore
+import app.vela.wallpaper.data.*
+import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,11 +17,26 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class EditTool { TRIM, FRAME, SPEED, LOOKS, DIM }
+enum class EditTool { EFFECTS, TRIM, FRAME, SPEED, LOOKS, DIM }
 
 class EditorModel(app: Application) : AndroidViewModel(app) {
     val store = WallpaperStore(app)
     val importer = VideoImporter(app)
+    val queue = QueueStore(app)
+    var playlist by mutableStateOf(queue.playlist)
+        private set
+    var collections by mutableStateOf(queue.collections)
+        private set
+    var darkMode by mutableStateOf(store.darkMode)
+        private set
+    var profile by mutableStateOf(store.profile)
+        private set
+    var automatic by mutableStateOf(store.automatic)
+        private set
+    var threshold by mutableStateOf(store.threshold)
+        private set
+    var progress by mutableStateOf("")
+        private set
     var selection by mutableStateOf(store.draft())
         private set
     var library by mutableStateOf(store.library())
@@ -53,20 +65,96 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun message(text: String) { notices.trySend(text) }
 
-    fun open(uri: Uri) {
+    fun open(uris: List<Uri> = emptyList(), folder: Uri? = null) {
+        if (uris.isEmpty() && folder == null) return
+        work(if (folder == null) "Opening media…" else "Scanning folder…") {
+            val pending = ArrayList<Selection>(24)
+            val saver = store.pauseOnSaver
+            var added = 0
+            var updated = library
+            suspend fun flush() {
+                if (pending.isEmpty()) return
+                // Keep the final partial batch even when a user cancels a large folder import.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    updated = withContext(Dispatchers.IO) { store.addImports(pending, added) }
+                    added += pending.size
+                    pending.clear()
+                }
+            }
+            val result = try {
+                importer.importMedia(uris, folder, library.map { it.clip }, { done, total ->
+                    if (total > 0) progress = "Importing $done of $total"
+                }) { clip ->
+                    val scene = if (clip.photo) SceneSettings(effect = SceneEffect.LEAVES) else SceneSettings()
+                    pending.add(Selection(clip, PlaybackSettings(scene = scene, pauseOnSaver = saver)))
+                    if (pending.size == 24) flush()
+                }
+            } finally {
+                flush()
+                // One preview change for the entire batch, even if multiple batches were saved.
+                if (added > 0) {
+                    previous = null
+                    library = updated
+                    selection = updated.first()
+                }
+            }
+            if (added == 0) result.firstDuplicate?.let { duplicate ->
+                library.find { it.clip.uri == duplicate.uri }?.let { edit(it) }
+            }
+            when {
+                result.added == 0 && result.failed == 0 && result.duplicates == 0 ->
+                    message("No photos or videos found.")
+                result.failed > 0 && result.added == 0 -> message(result.error ?: "Couldn’t read those files.")
+                result.duplicates > 0 || result.failed > 0 || result.added > 1 ->
+                    message(listOfNotNull(
+                        "${result.added} added",
+                        if (result.duplicates == 1) "1 duplicate" else if (result.duplicates > 0) "${result.duplicates} duplicates" else null,
+                        if (result.failed > 0) "${result.failed} skipped" else null,
+                    ).joinToString(" · "))
+            }
+        }
+    }
+
+    private fun work(label: String, task: suspend () -> Unit) {
         if (loading) return
         opening = viewModelScope.launch {
             loading = true
+            progress = label
             try {
-                val clip = importer.importVideo(uri)
-                val saved = library.find { it.clip.uri == clip.uri && it.clip.durationMs == clip.durationMs }
-                edit(saved?.copy(clip = clip) ?: Selection(clip))
+                task()
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (error: IOException) {
-                message(error.message ?: "Couldn’t open this video.")
+                message(error.message ?: "Couldn’t read this file.")
+            } catch (_: SecurityException) {
+                message("Access denied. Choose another file or location.")
             } finally {
                 loading = false
             }
         }
+    }
+
+    fun backup(uri: Uri) = work("Saving backup…") {
+        queue.exportBackup(uri)
+        message("Settings and library backup saved")
+    }
+
+    fun restore(uri: Uri) = work("Restoring backup…") {
+        val missing = queue.restoreBackup(uri)
+        selection = store.draft()
+        previous = null
+        library = store.library()
+        favorites = store.favorites
+        collections = queue.collections
+        playlist = queue.playlist
+        darkMode = store.darkMode
+        motion = store.motion
+        autoplay = store.autoplay
+        automatic = store.automatic
+        profile = store.profile
+        threshold = store.threshold
+        applied = store.current(false)
+        message(if (missing == 0) "Backup restored" else "Restored settings · $missing missing")
     }
 
     fun cancelOpen() { opening?.cancel() }
@@ -114,6 +202,58 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         motion = enabled
     }
 
+    fun dark(enabled: Boolean) {
+        store.darkMode = enabled
+        darkMode = enabled
+    }
+
+    fun quality(value: Quality) {
+        store.profile = value
+        profile = value
+    }
+
+    fun adaptive(enabled: Boolean) {
+        store.automatic = enabled
+        automatic = enabled
+    }
+
+    fun lowBattery(percent: Int) {
+        store.threshold = percent
+        threshold = store.threshold
+    }
+
+    fun savePlaylist(value: Playlist) {
+        queue.playlist = value
+        playlist = queue.playlist
+    }
+
+    fun stopPlaylist() = savePlaylist(playlist.copy(enabled = false))
+
+    fun nextInPlaylist() {
+        val result = queue.resolve(applied, library, favorites, skip = true)
+        edit(result.selection)
+    }
+
+    fun collection(name: String, members: Set<String>) {
+        queue.collections = if (members.isEmpty()) collections - name
+            else collections + (name to members.toList())
+        collections = queue.collections
+        playlist = queue.playlist
+    }
+
+    fun copyStyle(uris: Set<String>) {
+        val style = selection.settings
+        val targets = library.filter { it.clip.uri in uris }
+        store.editBatch(targets.map { item ->
+            item.copy(settings = item.settings.copy(fit = style.fit, look = style.look, dim = style.dim,
+                speed = if (item.clip.photo || selection.clip.photo) item.settings.speed else style.speed,
+                scene = style.scene))
+        })
+        library = store.library()
+        previous = null
+        message("Style applied to ${targets.size} wallpapers")
+    }
+
     fun batterySaver(enabled: Boolean) {
         store.pauseOnSaver = enabled
         applied = store.current(false)
@@ -130,9 +270,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun remove(clip: Clip) {
         if (!store.remove(clip, protectApplied = active)) {
-            message("Choose a different wallpaper before removing this video.")
+            message("Choose a different wallpaper before removing this wallpaper.")
             return
         }
+        queue.remove(clip.uri)
+        collections = queue.collections
+        playlist = queue.playlist
         selection = store.draft()
         library = store.library()
         favorites = store.favorites

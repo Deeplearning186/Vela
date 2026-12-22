@@ -1,10 +1,33 @@
 package app.vela.wallpaper.engine
 
+import app.vela.wallpaper.data.Quality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackPolicyTest {
+    @Test
+    fun lowBatteryUsesEcoOnlyWhenUnpluggedAndTheRuleIsEnabled() {
+        fun profile(percent: Int, threshold: Int = 15, charging: Boolean = false) =
+            effectiveQuality(Quality.ULTRA, true, false, percent, threshold, charging, false)
+
+        assertEquals(Quality.ECO, profile(15))
+        assertEquals(Quality.ULTRA, profile(16))
+        assertEquals(Quality.ULTRA, profile(8, charging = true))
+        assertEquals(Quality.ULTRA, profile(0, threshold = 0))
+        assertEquals(Quality.ULTRA, profile(Int.MIN_VALUE))
+    }
+
+    @Test
+    fun adaptiveQualityLeavesTheChosenProfileIntact() {
+        for (tier in Quality.entries) {
+            assertEquals(tier, effectiveQuality(tier, false, true, 6, 15, false, true))
+            assertEquals(Quality.ECO, effectiveQuality(tier, true, false, 90, 15, true, true))
+            assertEquals(Quality.ECO, effectiveQuality(tier, true, true, 90, 15, true, false))
+            assertEquals(tier, effectiveQuality(tier, true, false, 90, 15, false, false))
+        }
+    }
+
     @Test
     fun missingSurfaceHiddenAndScreenOffAlwaysReleaseTheDecoder() {
         for (surface in listOf(false, true)) {

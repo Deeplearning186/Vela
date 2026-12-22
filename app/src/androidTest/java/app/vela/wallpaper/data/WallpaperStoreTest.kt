@@ -45,6 +45,24 @@ class WallpaperStoreTest {
         assertEquals(active, store.draft())
     }
 
+    @Test fun bufferedImportsPreservePickerOrderAndOnlySelectTheFirstItem() {
+        store.edit(custom)
+        store.stage(custom)
+        store.acceptPreview()
+        val original = store.library()
+        val photos = List(29) { i ->
+            Selection(Clip("content://photos/$i", "Photo $i", 800, 1600, 12_000, photo = true,
+                fingerprint = "photo-$i", bytes = 2500L), PlaybackSettings(scene = SceneSettings(SceneEffect.LEAVES)))
+        }
+        store.addImports(photos.take(24), 0)
+        assertEquals(photos.first(), store.draft())
+        store.addImports(photos.drop(24) + photos.first() + custom, 24)
+        val reopened = WallpaperStore(isolated)
+        assertEquals(photos + original, reopened.library())
+        assertEquals(photos.first(), reopened.draft())
+        assertEquals(custom, reopened.current(false))
+    }
+
     @Test fun legacyOrUnknownLooksKeepTheSavedClipAndUseSafeDefaults() {
         val prefs = isolated.getSharedPreferences("vela", Context.MODE_PRIVATE)
         val legacy = """{"uri":"content://docs/1","title":"Lake","width":3840,"height":2160,"duration":5000}"""

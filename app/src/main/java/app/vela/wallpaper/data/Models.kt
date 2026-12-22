@@ -9,7 +9,32 @@ data class Clip(
     val height: Int,
     val durationMs: Long,
     val rotation: Int = 0,
+    val photo: Boolean = false,
+    val fingerprint: String = "",
+    val bytes: Long = 0L,
+    val frameRate: Float = 0f,
 )
+
+enum class SceneEffect(val title: String) {
+    NONE("None"), LEAVES("Leaves"), BLOSSOMS("Blossoms"), RAIN("Rain"), SNOW("Snow"),
+    FIREFLIES("Fireflies"), CLOUDS("Clouds"), SUNLIGHT("Sunlight")
+}
+
+data class SceneSettings(
+    val effect: SceneEffect = SceneEffect.NONE,
+    val intensity: Int = 60,
+    val speed: Float = 1f,
+    val parallax: Boolean = false,
+    val ripple: Boolean = false,
+    val interactive: Boolean = false,
+    val clock: Boolean = false,
+) {
+    val enabled get() = effect != SceneEffect.NONE || parallax || ripple || interactive || clock
+}
+
+enum class Quality(val title: String, val fps: Int) {
+    ECO("Eco", 15), BALANCED("Balanced", 30), ULTRA("Ultra", 60)
+}
 
 data class PlaybackSettings(
     val speed: Float = 1f,
@@ -19,6 +44,7 @@ data class PlaybackSettings(
     val endMs: Long = 0L, // Zero follows the end of the file.
     val look: Look = Look.ORIGINAL,
     val dim: Int = 0,
+    val scene: SceneSettings = SceneSettings(),
 )
 
 data class Selection(val clip: Clip, val settings: PlaybackSettings = PlaybackSettings()) {

@@ -1,5 +1,21 @@
 package app.vela.wallpaper.engine
 
+import app.vela.wallpaper.data.Quality
+
+internal fun effectiveQuality(
+    profile: Quality,
+    automatic: Boolean,
+    powerSave: Boolean,
+    battery: Int,
+    threshold: Int,
+    charging: Boolean,
+    warm: Boolean,
+): Quality = when {
+    !automatic -> profile
+    warm || powerSave || (!charging && threshold > 0 && battery in 0..threshold) -> Quality.ECO
+    else -> profile
+}
+
 internal enum class PlaybackMode { RELEASE, HOLD, PLAY }
 
 internal fun playbackMode(

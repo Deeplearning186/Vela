@@ -41,6 +41,7 @@ import kotlinx.coroutines.delay
 
 @Stable
 class PreviewState(autoplay: Boolean) {
+    var videoView: TextureView? = null
     var playing by mutableStateOf(autoplay)
     var ready by mutableStateOf(false)
     var advancing by mutableStateOf(false)
@@ -65,6 +66,7 @@ private fun VideoSurface(selection: Selection, state: PreviewState, hold: Boolea
     val view = surface ?: return
     // Release during onPause, before the wallpaper picker needs the hardware decoder.
     LifecycleResumeEffect(view, state, settings.fit, settings.startMs, settings.endMs, state.retry) {
+        state.videoView = view
         val bounds = settings.startMs to settings.endMs
         if (state.bounds != bounds) {
             state.bounds = bounds
@@ -92,6 +94,7 @@ private fun VideoSurface(selection: Selection, state: PreviewState, hold: Boolea
             state.error = "Can’t start the preview on this device."
         }
         onPauseOrDispose {
+            if (state.videoView === view) state.videoView = null
             state.advancing = false
             state.ready = false
             state.player = null
@@ -115,6 +118,7 @@ fun Preview(
     state: PreviewState,
     full: Boolean,
     hold: Boolean,
+    fps: Int,
     favorite: Boolean,
     onFavorite: () -> Unit,
     onExpand: () -> Unit,
@@ -133,7 +137,10 @@ fun Preview(
         val compact = maxHeight < 320.dp
         val inset = if (compact) 14.dp else 20.dp
         val overlays = if (full) Modifier.safeDrawingPadding() else Modifier
-        VideoSurface(selection, state, hold)
+        if (!selection.clip.photo) VideoSurface(selection, state, hold)
+        if (selection.clip.photo || selection.settings.scene.enabled) {
+            ScenePreview(selection, state, hold, fps)
+        }
         if (!state.ready && error == null) {
             val poster = selection.clip.poster
             if (poster != null) {
@@ -154,7 +161,7 @@ fun Preview(
         }
         if (full) {
             val short = maxHeight < 500.dp
-            Reveal(clock && error == null, Modifier.align(Alignment.TopCenter).safeDrawingPadding()
+            Reveal(clock && !selection.settings.scene.clock && error == null, Modifier.align(Alignment.TopCenter).safeDrawingPadding()
                 .padding(top = if (short) 52.dp else maxHeight * .12f)) {
                 ClockOverlay(Modifier, short)
             }
@@ -174,14 +181,14 @@ fun Preview(
                         .padding(start = inset - 4.dp, end = inset - 10.dp, top = inset - 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (full && error == null) {
+                    if (full && !selection.settings.scene.clock && error == null) {
                         Row(Modifier.clip(CircleShape).background(tint(if (clock) Cream else Glass))
                             .clickable(role = Role.Button) { clock = !clock }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Glyph(R.drawable.ic_clock, size = 18, tint = if (clock) Ink else Cream)
+                            Glyph(R.drawable.ic_clock, size = 18, tint = if (clock) Pine else Cream)
                             Text(if (clock) "Hide clock" else "Show clock", fontSize = 14.sp,
-                                color = if (clock) Ink else Cream, fontWeight = FontWeight.Bold)
+                                color = if (clock) Pine else Cream, fontWeight = FontWeight.Bold)
                         }
                     } else if (!full && error == null) {
                         Row(
@@ -218,17 +225,18 @@ fun Preview(
                                     val time = selection.playTimeMs
                                     val resolution = if (this@BoxWithConstraints.maxWidth < 277.dp * LocalDensity.current.fontScale) ""
                                         else "${selection.clip.width} × ${selection.clip.height}   •   "
-                                    Text("${resolution}${durationText(time, time % 1000 != 0L)} loop", color = Cream,
+                                    val caption = if (selection.clip.photo) "Photo" else "${durationText(time, time % 1000 != 0L)} loop"
+                                    Text("$resolution$caption", color = Cream,
                                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             RoundButton(
                                 if (state.playing) R.drawable.ic_pause else R.drawable.ic_play,
                                 if (state.playing) "Pause preview" else "Play preview",
-                                Cream, 46, 23, tint = Ink,
+                                Cream, 46, 23, tint = Pine,
                             ) { state.playing = !state.playing }
                         }
-                        Scrubber(state, selection.lengthMs)
+                        if (selection.clip.photo) Spacer(Modifier.height(22.dp)) else Scrubber(state, selection.lengthMs)
                     }
                 }
             }

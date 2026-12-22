@@ -1,38 +1,42 @@
 # Vela
 
-Vela turns a video on your phone into a silent, looping Android live wallpaper. Start with **Meadow**, an offline scene of swallows and windblown leaves around a hillside cottage, or import a video of your own.
+Vela turns your photos and videos into silent, animated Android wallpapers. Start with **Meadow**, a cottage in the hills, or bring your own library. Everything works offline.
 
-[**Download Vela 1.3.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v1.3.0/Vela-1.3.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v1.3.0) · [Test report](REPORT.md)
+[**Download Vela 2.0.0 APK**](https://github.com/Deeplearning186/Vela/releases/download/v2.0.0/Vela-2.0.0.apk) · [Release notes](https://github.com/Deeplearning186/Vela/releases/tag/v2.0.0) · [Test report](REPORT.md)
 
-In **1.3.0**, a ginger cat naps among the daisies on the new **My library** card. Tap a heart for a burst of color, or switch between tools while the video stays in place. Turn off **Settings → Interface animations** for a still garden and instant control changes. This setting leaves video playback alone.
+This preview uses the same Android debug signing certificate as 1.3.0. Install it over the previous preview to keep your library. Vela requires Android 8.0 or later and a device with live wallpaper support.
 
-**Upgrading from an earlier version** preserves your imported videos, their edits and favorites. Meadow is now the only bundled wallpaper. If your wallpaper or draft used Moonrise, Aurora or Solstice, it switches to Meadow. Videos you imported with those names stay in your library.
+<img src="docs/vela.png" alt="Meadow in the Vela editor" width="250"> <img src="docs/effects.png" alt="Adding cherry blossoms to a photo in dark mode" width="250"> <img src="docs/playlists.png" alt="Choosing a different playlist for each time of day" width="250">
 
-This preview uses the same Android debug certificate as version 1.0.0. It requires Android 8.0 or later and a device that supports live wallpapers.
+## Make a wallpaper
 
-<img src="docs/vela.png" alt="Meadow in the editor above the illustrated garden library card" width="300"> <img src="docs/looks.png" alt="The color editor with five live looks" width="300">
+1. Tap **Import** to choose one or more photos and videos, or select **Import a folder** to copy supported media from a folder and its subfolders. Vela skips duplicates and keeps completed imports if you cancel a batch.
+2. Open **Effects** to add leaves, blossoms, rain, snow, fireflies, clouds or sunlight. Adjust intensity and speed, or select **None**. Photos start with falling leaves. Under **Touch & clock**, try tilt depth, ripples, fingertip particles and a live clock. Tilt needs compatible motion sensors. Touch interactions depend on your launcher.
+3. Use **Frame** to fit or crop, **Looks** to change colors and **Dim** to improve legibility. Videos also support **Trim** and **Speed** from 0.5× to 2×. **Done** saves the edit, **Cancel** discards it and the undo arrow reverts the last saved change.
+4. Expand the preview and tap anywhere on the scene to hide its controls. **Show clock** simulates a lock-screen clock. Enable the clock in **Effects** to include it in the actual wallpaper.
+5. Tap **Set wallpaper** and confirm in Android. Home and lock screen options depend on your phone. Use **Update wallpaper** to apply later edits, or **Change screens** to reopen the system picker.
 
-## Use Vela
+## Organize and rotate wallpapers
 
-1. Tap **Import** to choose a video from your phone. Tap the heart to save a favorite. Open **My library** to switch videos, search by name or filter by favorites and imports.
-2. Choose **Trim** to set the loop, **Frame** to crop or fit the video, or **Speed** to adjust playback from 0.5× to 2×. The preview shows how long a loop will take at the selected speed.
-3. Try a color preset under **Looks**. Use **Dim** to darken the video by up to 70% for easier reading. **Done** saves an edit for that video. **Cancel** discards it. The undo arrow reverses your last saved edit before you switch videos.
-4. Expand the preview to see the screen’s aspect ratio. Tap **Show clock** to check legibility and tap the video to hide the controls. The clock is a preview overlay. Your phone controls the actual lock screen.
-5. Tap **Set wallpaper** and confirm in Android. Your phone determines which home and lock screen options are available. After that, **Update wallpaper** applies your changes to all screens using Vela. Draft edits stay in Vela until you apply them.
-6. When the current wallpaper matches the editor, tap **Change screens** to reopen Android’s picker. You can also use **Settings → Choose wallpaper screens** while editing a different draft. To remove the live wallpaper, choose another wallpaper in Android.
+- Open **My library** to search, filter or favorite wallpapers. Tap **Select**, pick items and choose **Collection** to name a group. Open its filter to edit or delete the collection. Deleting the group leaves the media in your library.
+- To reuse a style, first open the source wallpaper in the editor. In **My library → Select**, choose the targets and tap **Copy style**. This copies framing, color, dimming, effects and compatible video speed settings. Each video keeps its own trim.
+- Tap the playlist icon next to Settings. Use **One list** for a single source, or **Schedule** to pick a collection, all wallpapers or favorites for each of three periods. Set their start hours in local time. Night runs until the next morning.
+- Pick a change interval from one minute to one day, or use **Manual**. Scheduled period changes still run in manual mode. Enable **Shuffle** for randomized order and **Double-tap to skip** on compatible launchers. Tap **Start playlist**. You can also use **Next** and **Stop** in Playlists. **Use only this wallpaper** exits rotation and applies the current draft.
 
-> **Seeing a still image?** Battery Saver pauses the wallpaper by default. To keep it moving while Battery Saver is on, open Vela’s settings and turn off **Pause in Battery Saver**.
+## Settings
 
-## Playback and power
+- **Dark mode** switches the editor to deep forest greens. **Interface animations** controls the garden, editor transitions and fades between wallpapers. **Autoplay previews** controls playback when you open an item.
+- **Playback & power** offers Eco (15 fps), Balanced (30 fps) and Ultra (60 fps) targets. A lower target reduces drawing and overlay resolution. Video frame rate depends on the original file, playback speed and hardware. Vela does not interpolate additional video frames.
+- **Automatic quality** switches to Eco during Battery Saver, when the phone runs warm on supported Android versions, or below the selected unplugged battery threshold. Set the threshold to zero to disable the percentage rule. **Pause in Battery Saver** takes priority and freezes the wallpaper.
+- **Storage & backup** shows how much space private copies use. **Export settings** writes a local JSON file with settings, edits, favorites, collections and playlists. Backups contain media names and file references. Store them privately. On another device, import the media first and then use **Restore settings**. Vela matches available items and reports missing ones. The backup does not contain the photos or videos.
 
-- Android 8.0 or later with live wallpaper support is required. There is no app-imposed resolution cap. Actual playback, including 3840 × 2160, depends on the device's codec, profile, bitrate and frame-rate support. Try a local H.264 MP4 if a file will not play.
-- Media3 prefers hardware decoders. Fill uses the direct codec-to-surface path for ordinary unrotated video with the Original look and no dimming. Color adjustments, Fit and quarter-turn rotation use an additional GPU pass. HDR colors and brightness may vary between the editor and the wallpaper. Audio, text and metadata tracks are disabled.
-- The service releases its player when Android hides the wallpaper, the screen switches off or the surface disappears. It keeps the playback position in memory. Battery Saver freezes the frame by default. Severe thermal conditions also pause playback on Android 10 and later.
-- The wallpaper uses no wake lock or periodic polling. The editor updates the scrubber only during playback. A lower-resolution, lower-frame-rate source can reduce power use if the display does not need the extra detail.
+## Playback and privacy
 
-## Local files and privacy
+Vela requires no account, internet permission or broad gallery access. It retains access to individual files where possible. Folder imports and files that cannot be linked are copied into private storage. Removing an item releases the link or deletes the private copy. Your original files stay untouched.
 
-Vela has no Internet permission, account, analytics or broad photo library access. It retains read access to the files you select. When the provider cannot persist access, Vela makes a private copy if there is room. Removing a video from the library releases that grant or deletes the private copy. The original stays untouched. Keep linked files available locally. A missing file can trigger a fallback to Meadow.
+Media3 prefers hardware video decoders and supports 4K when the device can decode the source. Effects, frame limiting, Fit and some rotations use additional GPU processing. HDR appearance can vary. Vela disables audio, text and metadata tracks.
+
+The service releases playback resources while hidden or when the display is off. Playlist timing is recalculated when the wallpaper becomes visible, without background alarms. Severe thermal conditions pause playback on Android 10 and later. If an applied file becomes unavailable, Vela can fall back to Meadow.
 
 ## Build and test
 
@@ -51,7 +55,7 @@ GitHub Actions builds a debug APK and runs lint and JVM tests on pushes and pull
 ## Project layout
 
 - [Editor and settings](app/src/main/java/app/vela/wallpaper/ui)
-- [Video import and saved selections](app/src/main/java/app/vela/wallpaper/data)
+- [Media import, playlists and saved selections](app/src/main/java/app/vela/wallpaper/data)
 - [Wallpaper engine and player](app/src/main/java/app/vela/wallpaper/engine)
 - [Meadow animation renderer](tools/artwork/meadow.py) and [animated library illustration](app/src/main/java/app/vela/wallpaper/ui/Garden.kt)
 - [Meadow painting and animation notes](tools/artwork/meadow.md)

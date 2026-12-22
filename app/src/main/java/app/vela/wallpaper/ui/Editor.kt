@@ -38,23 +38,28 @@ import app.vela.wallpaper.data.Selection
 import app.vela.wallpaper.data.durationText
 import app.vela.wallpaper.data.speedText
 
-internal enum class Sheet(val title: String) { LIBRARY("My wallpapers"), SETTINGS("Settings") }
-
-@Composable
-fun Editor(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: () -> Unit) {
-    EditorMotion(model.motion) { Workspace(model, choose, apply, screens) }
+internal enum class Sheet(val title: String) {
+    LIBRARY("My library"), SETTINGS("Settings"), IMPORT("Import"), PLAYLIST("Playlists")
 }
 
 @Composable
-private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit, screens: () -> Unit) {
+fun Editor(model: EditorModel, choose: (Boolean) -> Unit, apply: () -> Unit,
+    screens: () -> Unit, backup: (Boolean) -> Unit) {
+    EditorMotion(model.motion) { Workspace(model, choose, apply, screens, backup) }
+}
+
+@Composable
+private fun Workspace(model: EditorModel, choose: (Boolean) -> Unit, apply: () -> Unit,
+    screens: () -> Unit, backup: (Boolean) -> Unit) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
     val window = LocalActivity.current?.window
-    DisposableEffect(window, full) {
+    val dark = model.darkMode
+    DisposableEffect(window, full, dark) {
         // Full-screen videos use light icons over their own scrim.
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        bars?.isAppearanceLightStatusBars = !full
-        bars?.isAppearanceLightNavigationBars = !full
+        bars?.isAppearanceLightStatusBars = !full && !dark
+        bars?.isAppearanceLightNavigationBars = !full && !dark
         onDispose {
             bars?.isAppearanceLightStatusBars = true
             bars?.isAppearanceLightNavigationBars = true
@@ -70,14 +75,15 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
 
     val video: @Composable (Modifier) -> Unit = { modifier ->
         Preview(selection, preview, full, sheet != null || model.loading,
+            fps = model.profile.fps,
             favorite = selection.clip.uri in model.favorites,
             onFavorite = { model.toggleFavorite(selection.clip) },
             onExpand = { full = !full }, modifier = modifier)
     }
     val header: @Composable (Boolean) -> Unit = { small ->
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val tight = maxWidth < 280.dp * LocalDensity.current.fontScale
-            Header(model, small, tight, choose) { sheet = Sheet.SETTINGS }
+            val tight = maxWidth < (if (model.previous == null) 316.dp else 360.dp) * LocalDensity.current.fontScale
+            Header(model, small, tight, { sheet = Sheet.IMPORT }, { sheet = Sheet.PLAYLIST }) { sheet = Sheet.SETTINGS }
         }
     }
     val actions: @Composable (Boolean) -> Unit = { small ->
@@ -92,9 +98,10 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
                         sheet = Sheet.LIBRARY
                     }
                     Spacer(Modifier.height(if (small) 12.dp else 18.dp))
-                    val applied = model.active && model.applied == selection
+                    val applied = model.active && !model.playlist.enabled && model.applied == selection
                     ActionButton(
                         when {
+                            model.playlist.enabled -> "Use only this wallpaper"
                             applied -> "Change screens"
                             model.active -> "Update wallpaper"
                             else -> "Set wallpaper"
@@ -102,7 +109,10 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
                         R.drawable.ic_wallpaper,
                         enabled = preview.ready && preview.error == null,
                         height = if (small) 50 else 56,
-                        onClick = if (applied) screens else apply,
+                        onClick = if (applied) screens else ({
+                            if (model.playlist.enabled) model.stopPlaylist()
+                            apply()
+                        }),
                     )
                     Spacer(Modifier.height(if (small) 12.dp else 18.dp))
                 }
@@ -111,7 +121,8 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
     }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        listOf(Background, Color(0xFFF8F8EB), Color(0xFFECF2E2)),
+        if (dark) listOf(Background, Color(0xFF14271F), Color(0xFF192F26))
+        else listOf(Background, Color(0xFFF8F8EB), Color(0xFFECF2E2)),
     ))) {
         if (full) {
             video(Modifier.fillMaxSize())
@@ -149,13 +160,9 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
     }
 
     sheet?.let { active ->
-        Options(active, model, close = { sheet = null }, choose = {
-            sheet = null
-            choose()
-        }, screens = {
-            sheet = null
-            screens()
-        })
+        Options(active, model, close = { sheet = null }, navigate = { sheet = it },
+            choose = { sheet = null; choose(it) }, screens = { sheet = null; screens() },
+            backup = { sheet = null; backup(it) }, apply = apply)
     }
     if (model.loading) {
         Dialog(onDismissRequest = model::cancelOpen) {
@@ -163,7 +170,7 @@ private fun Workspace(model: EditorModel, choose: () -> Unit, apply: () -> Unit,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
                 Spacer(Modifier.height(18.dp))
-                Text("Opening video…", fontWeight = FontWeight.Bold)
+                Text(model.progress, fontWeight = FontWeight.Bold)
                 TextButton(model::cancelOpen) { Text("Cancel") }
             }
         }
@@ -189,7 +196,7 @@ private fun EditorPanel(tool: EditTool?, content: @Composable (EditTool?) -> Uni
 }
 
 @Composable
-private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: () -> Unit, settings: () -> Unit) {
+private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: () -> Unit, playlists: () -> Unit, settings: () -> Unit) {
     Row(Modifier.height(if (small) 56.dp else 70.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
@@ -214,10 +221,10 @@ private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: (
             if (model.previous != null) {
                 RoundButton(R.drawable.ic_undo, "Undo last edit", iconSize = 21, onClick = model::undo)
             }
-            if (tight && model.previous != null) {
-                RoundButton(R.drawable.ic_plus, "Import video", Raised, 38, 22, tint = Accent, onClick = choose)
+            if (tight) {
+                RoundButton(R.drawable.ic_plus, "Import photos or videos", Raised, 38, 22, tint = Leaf, onClick = choose)
             } else Row(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-                .clickable(role = Role.Button, onClick = choose).semantics { contentDescription = "Import video" },
+                .clickable(role = Role.Button, onClick = choose).semantics { contentDescription = "Import photos or videos" },
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.background(Raised, CircleShape)
                     .padding(start = 11.dp, end = 15.dp, top = 8.dp, bottom = 8.dp),
@@ -226,7 +233,10 @@ private fun Header(model: EditorModel, small: Boolean, tight: Boolean, choose: (
                     Text("Import", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Spacer(Modifier.width(6.dp))
+            if (!tight) Spacer(Modifier.width(4.dp))
+            RoundButton(R.drawable.ic_playlist, if (model.playlist.enabled) "Playlists, active" else "Playlists",
+                if (model.playlist.enabled) Accent else Raised, 38, 22,
+                tint = if (model.playlist.enabled) Cream else Ink, onClick = playlists)
             RoundButton(R.drawable.ic_settings, "Settings", Raised, 38, 22, onClick = settings)
         } else {
             Text("Editing", color = Soft, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -239,9 +249,10 @@ private fun Tools(selection: Selection, small: Boolean, edit: (EditTool) -> Unit
     val settings = selection.settings
     Row(Modifier.fillMaxWidth().height(if (small) 76.dp else 84.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_trim, "Trim", selection.trimmed, durationText(selection.lengthMs, true)) { edit(EditTool.TRIM) }
+        Tool(R.drawable.ic_magic, "Effects", settings.scene.enabled, settings.scene.effect.title) { edit(EditTool.EFFECTS) }
+        if (!selection.clip.photo) Tool(R.drawable.ic_trim, "Trim", selection.trimmed, durationText(selection.lengthMs, true)) { edit(EditTool.TRIM) }
         Tool(R.drawable.ic_crop, "Frame", settings.fit, if (settings.fit) "Fit" else "Fill") { edit(EditTool.FRAME) }
-        Tool(R.drawable.ic_speed, "Speed", settings.speed != 1f, speedText(settings.speed)) { edit(EditTool.SPEED) }
+        if (!selection.clip.photo) Tool(R.drawable.ic_speed, "Speed", settings.speed != 1f, speedText(settings.speed)) { edit(EditTool.SPEED) }
         Tool(R.drawable.ic_looks, "Looks", settings.look != Look.ORIGINAL, settings.look.title) { edit(EditTool.LOOKS) }
         Tool(R.drawable.ic_dim, "Dim", settings.dim != 0, "${settings.dim}%") { edit(EditTool.DIM) }
     }
@@ -258,7 +269,8 @@ private fun RowScope.Tool(icon: Int, label: String, edited: Boolean, value: Stri
             contentAlignment = Alignment.Center) {
             Glyph(icon, size = 22, tint = tint(if (edited) Cream else Ink))
         }
-        Text(label, fontSize = if (LocalDensity.current.fontScale > 1.2f) 12.sp else 13.sp,
-            fontWeight = if (edited) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (edited) Accent else Ink)
+        Text(label, fontSize = if (LocalDensity.current.fontScale > 1.2f) 11.sp else 12.sp,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            fontWeight = if (edited) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (edited) Leaf else Ink)
     }
 }

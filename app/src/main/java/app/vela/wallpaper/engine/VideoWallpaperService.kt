@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -12,15 +13,21 @@ import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.util.Size
 import android.view.SurfaceHolder
+import android.view.GestureDetector
+import android.view.MotionEvent
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.media3.exoplayer.ExoPlayer
 import app.vela.wallpaper.data.PlaybackSettings
+import app.vela.wallpaper.data.Quality
+import app.vela.wallpaper.data.QueueStore
 import app.vela.wallpaper.data.Selection
 import app.vela.wallpaper.data.WallpaperStore
 
 class VideoWallpaperService : WallpaperService() {
     private val store by lazy { WallpaperStore(this) }
+    private val queue by lazy { QueueStore(this) }
+    private val battery by lazy { getSystemService(BatteryManager::class.java)!! }
     private val power by lazy { getSystemService(PowerManager::class.java)!! }
 
     override fun onCreateEngine(): Engine =
@@ -39,6 +46,34 @@ class VideoWallpaperService : WallpaperService() {
         private val main = Handler(Looper.getMainLooper())
         private lateinit var selection: Selection
         private var unsubscribe: (() -> Unit)? = null
+        private var unsubscribeQueue: (() -> Unit)? = null
+        private var photo: PhotoWallpaper? = null
+        private var scene: VideoScene? = null
+        private var quality = Quality.BALANCED
+        private var warm = false
+        private var running = false
+        private var skipOnTap = false
+        private var touchEffects = false
+        private var transitions = false
+        private var fading = false
+        private val refresh = Runnable { updatePlayback() }
+        private val handoff = Runnable {
+            releasePlayer()
+            fading = false
+            updatePlayback()
+        }
+        private val gestures by lazy {
+            GestureDetector(this@VideoWallpaperService, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent) = true
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (running && skipOnTap) {
+                        queue.resolve(store.current(isPreview), store.library(), store.favorites, skip = true)
+                        return true
+                    }
+                    return false
+                }
+            }, main)
+        }
         private var stopThermalMonitor: (() -> Unit)? = null
         private var overheated = false
         private var destroyed = false
@@ -56,25 +91,17 @@ class VideoWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             setOffsetNotificationsEnabled(false)
             selection = store.current(isPreview)
-            unsubscribe = store.observe {
-                val next = store.current(isPreview)
-                if (next != selection) {
-                    releasePlayer()
-                    if (usingDemo || selection.clip.uri != next.clip.uri ||
-                        selection.settings.startMs != next.settings.startMs ||
-                        selection.settings.endMs != next.settings.endMs
-                    ) {
-                        positionMs = 0L
-                    }
-                    selection = next
-                    usingDemo = false
-                    failed = false
-                    updatePlayback()
-                }
-            }
+            // Android can synchronously dispatch onSurfaceChanged when this flag is set.
+            // Register once, then gate the handlers as the playlist and scene change.
+            setTouchEventsEnabled(true)
+            unsubscribe = store.observe { scheduleRefresh() }
+            unsubscribeQueue = queue.observe { if (visible) scheduleRefresh() }
             val events = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             }
             ContextCompat.registerReceiver(
@@ -85,8 +112,10 @@ class VideoWallpaperService : WallpaperService() {
 
         @RequiresApi(29)
         private fun monitorHeat(): () -> Unit {
+            warm = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
             overheated = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                warm = status >= PowerManager.THERMAL_STATUS_MODERATE
                 overheated = status >= PowerManager.THERMAL_STATUS_SEVERE
                 updatePlayback()
             }
@@ -115,32 +144,104 @@ class VideoWallpaperService : WallpaperService() {
             updatePlayback()
         }
 
+        override fun onTouchEvent(event: MotionEvent) {
+            if (!running) return
+            if (skipOnTap) gestures.onTouchEvent(event)
+            if (!touchEffects) return
+            scene?.touch(event)
+            photo?.touch(event)
+        }
+
+        private fun scheduleRefresh() {
+            main.removeCallbacks(refresh)
+            main.post(refresh)
+        }
+
         private fun updatePlayback() {
-            if (destroyed || failed) return
+            if (destroyed) return
+            main.removeCallbacks(refresh)
             val mode = playbackMode(
                 hasSurface = size != null && surfaceHolder.surface.isValid,
-                visible = visible,
-                interactive = power.isInteractive,
-                overheated = overheated,
-                powerSave = power.isPowerSaveMode,
-                pauseOnSaver = selection.settings.pauseOnSaver,
+                visible = visible, interactive = power.isInteractive, overheated = overheated,
+                powerSave = power.isPowerSaveMode, pauseOnSaver = store.pauseOnSaver,
             )
             if (mode == PlaybackMode.RELEASE) {
+                running = false
+                main.removeCallbacks(handoff)
+                fading = false
                 releasePlayer()
                 return
             }
-            // In HOLD a newly prepared player displays one frame. An existing one freezes
-            // in place. No timers, wake locks or callbacks per video frame are needed.
-            if (player == null) preparePlayer()
-            player?.playWhenReady = mode == PlaybackMode.PLAY
+            val play = mode == PlaybackMode.PLAY
+            val config = queue.playlist
+            val fallback = store.current(isPreview)
+            val result = if (config.enabled) queue.resolve(fallback, store.library(), store.favorites) else null
+            val next = result?.selection ?: fallback
+            val profile = effectiveQuality(store.profile, store.automatic, power.isPowerSaveMode,
+                battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
+                store.threshold, battery.isCharging, warm)
+            val fade = config.enabled && store.motion && android.animation.ValueAnimator.areAnimatorsEnabled()
+            // Let the outgoing scene dim before recycling its one decoder.
+            if (fading && play) return
+            if (running && play && transitions && fade && !usingDemo &&
+                selection.clip.uri != next.clip.uri && (photo != null || scene != null)) {
+                fading = true
+                scene?.fadeOut(220)
+                photo?.fadeOut(220)
+                main.postDelayed(handoff, 225)
+                return
+            }
+            if (fading) {
+                main.removeCallbacks(handoff)
+                fading = false
+                releasePlayer()
+            }
+            if (selection != next || quality != profile || transitions != fade) {
+                releasePlayer()
+                if (usingDemo || selection.clip.uri != next.clip.uri ||
+                    selection.settings.startMs != next.settings.startMs ||
+                    selection.settings.endMs != next.settings.endMs) positionMs = 0L
+                selection = next
+                quality = profile
+                transitions = fade
+                usingDemo = false
+                failed = false
+            }
+            running = play
+            val style = selection.settings.scene
+            skipOnTap = config.enabled && config.doubleTap
+            touchEffects = style.ripple || style.interactive
+            if (play) result?.delayMs?.let { main.postDelayed(refresh, it.coerceAtLeast(1L)) }
+            if (failed) return
+            if (player == null && photo == null) preparePlayer()
+            player?.playWhenReady = play
+            scene?.play(play)
+            photo?.play(play)
         }
 
         private fun preparePlayer() {
             val clip = if (usingDemo) store.demo() else selection.clip
             val settings = if (usingDemo) PlaybackSettings() else selection.settings
             try {
+                val target = size ?: return
+                if (clip.photo) {
+                    lateinit var image: PhotoWallpaper
+                    image = PhotoWallpaper(this@VideoWallpaperService, surfaceHolder, selection, quality.fps) {
+                        main.post { if (photo === image) onFailure() }
+                    }
+                    photo = image
+                    if (transitions && running) image.fadeIn(340)
+                    return
+                }
+                if (!usingDemo && (settings.scene.enabled || transitions)) {
+                    scene = VideoScene(this@VideoWallpaperService, selection, target, quality.fps).also {
+                        it.play(running)
+                        if (transitions && running) it.fadeIn(340)
+                    }
+                }
                 lateinit var created: ExoPlayer
-                created = createVideoPlayer(this@VideoWallpaperService, clip, settings, size) {
+                created = createVideoPlayer(this@VideoWallpaperService, clip, settings, target,
+                    targetFps = if (usingDemo) null else quality.fps, overlays = scene?.effects().orEmpty()) {
                     // Don't release a player while Media3 is dispatching its events.
                     main.post { if (player === created) onFailure() }
                 }
@@ -158,7 +259,7 @@ class VideoWallpaperService : WallpaperService() {
             positionMs = 0L
             // A file can disappear or lose its URI grant. Do not overwrite the user's
             // selection, and never spin retrying a decoder that is unavailable.
-            if (usingDemo || (selection.clip.uri == store.demo().uri && selection.settings == PlaybackSettings())) {
+            if (usingDemo) {
                 failed = true
                 return
             }
@@ -167,15 +268,20 @@ class VideoWallpaperService : WallpaperService() {
         }
 
         private fun releasePlayer() {
-            val old = player ?: return
-            player = null
-            positionMs = old.currentPosition.coerceAtLeast(0L)
-            old.release()
+            photo?.release()
+            photo = null
+            player?.let {
+                player = null
+                positionMs = it.currentPosition.coerceAtLeast(0L)
+                it.release()
+            }
+            scene?.release()
+            scene = null
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             size = null
-            releasePlayer()
+            updatePlayback()
             failed = false
             super.onSurfaceDestroyed(holder)
         }
@@ -183,6 +289,7 @@ class VideoWallpaperService : WallpaperService() {
         override fun onDestroy() {
             destroyed = true
             unsubscribe?.invoke()
+            unsubscribeQueue?.invoke()
             stopThermalMonitor?.invoke()
             unregisterReceiver(powerReceiver)
             releasePlayer()

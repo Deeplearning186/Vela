@@ -22,8 +22,17 @@ class MainActivity : ComponentActivity() {
     private val wallpaper by lazy { WallpaperManager.getInstance(this) }
     private val component by lazy { ComponentName(this, VideoWallpaperService::class.java) }
 
-    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.open(it)
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        model.open(it)
+    }
+    private val folder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        if (it != null) model.open(folder = it)
+    }
+    private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+        if (it != null) model.backup(it)
+    }
+    private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) model.restore(it)
     }
     private val systemPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         // Some launchers return RESULT_CANCELED even when a new wallpaper was set.
@@ -32,6 +41,7 @@ class MainActivity : ComponentActivity() {
             model.accept()
         } else {
             model.store.cancelPreview()
+            if (!active && model.playlist.enabled) model.stopPlaylist()
         }
         model.active = active
     }
@@ -43,15 +53,24 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(getColor(R.color.paper), getColor(R.color.fern)),
         )
         setContent {
-            VelaTheme {
-                Editor(model, choose = {
-                    try {
-                        picker.launch(arrayOf("video/*"))
-                    } catch (_: ActivityNotFoundException) {
-                        model.message("No file picker is available on this device.")
+            VelaTheme(model.darkMode) {
+                Editor(model, choose = { directory ->
+                    pick { if (directory) folder.launch(null) else picker.launch(arrayOf("video/*", "image/*")) }
+                }, apply = { applyVideo() }, screens = { openScreens() }, backup = { exporting ->
+                    pick {
+                        if (exporting) backup.launch("Vela-settings.json")
+                        else restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                     }
-                }, apply = { applyVideo() }, screens = { openScreens() })
+                })
             }
+        }
+    }
+
+    private fun pick(launch: () -> Unit) {
+        try {
+            launch()
+        } catch (_: ActivityNotFoundException) {
+            model.message("No file picker is available on this device.")
         }
     }
 
@@ -82,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyVideo() {
         if (!wallpaper.isWallpaperSupported || !wallpaper.isSetWallpaperAllowed) {
+            if (!model.active && model.playlist.enabled) model.stopPlaylist()
             model.message("Wallpaper changes are disabled on this device.")
             return
         }
@@ -110,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
     private fun unavailable() {
         model.store.cancelPreview()
+        if (!model.active && model.playlist.enabled) model.stopPlaylist()
         model.message("This device couldn’t open the live wallpaper picker.")
     }
 }

@@ -29,15 +29,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vela.wallpaper.R
 
-val Background = Color(0xFFF7F8ED)
-val Panel = Color(0xFFFCFCF4)
-val Raised = Color(0xFFE2ECD9)
+val Background @Composable get() = MaterialTheme.colorScheme.background
+val Panel @Composable get() = MaterialTheme.colorScheme.surface
+val Raised @Composable get() = MaterialTheme.colorScheme.primaryContainer
+val Ink @Composable get() = MaterialTheme.colorScheme.onBackground
+val Soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+val Leaf @Composable get() = MaterialTheme.colorScheme.primary
+val Hairline @Composable get() = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)
 val Accent = Color(0xFF2C6446)
-val Ink = Color(0xFF1C402F)
-val Soft = Color(0xFF536B58)
+val Pine = Color(0xFF1C402F)
 val Cream = Color(0xFFFFFCED)
 val Glass = Color(0xA6193026)
-val Hairline = Color(0x302C5438)
 val Sunlight = Color(0xFFFFDB83)
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -63,21 +65,33 @@ val DisplayFace = FontFamily(
 )
 
 private val MeadowColors = lightColorScheme(
-    primary = Accent, onPrimary = Cream, primaryContainer = Raised, onPrimaryContainer = Ink,
-    secondary = Soft, onSecondary = Cream, secondaryContainer = Raised, onSecondaryContainer = Ink,
+    primary = Accent, onPrimary = Cream, primaryContainer = Color(0xFFE2ECD9), onPrimaryContainer = Pine,
+    secondary = Color(0xFF536B58), onSecondary = Cream, secondaryContainer = Color(0xFFE2ECD9), onSecondaryContainer = Pine,
     tertiary = Color(0xFF925022), onTertiary = Cream,
-    background = Background, onBackground = Ink, surface = Panel, onSurface = Ink,
-    surfaceVariant = Raised, onSurfaceVariant = Soft, surfaceTint = Accent,
-    surfaceContainerLowest = Panel, surfaceContainerLow = Background,
-    surfaceContainer = Background, surfaceContainerHigh = Color(0xFFEAF0DE), surfaceContainerHighest = Raised,
+    background = Color(0xFFF7F8ED), onBackground = Pine, surface = Color(0xFFFCFCF4), onSurface = Pine,
+    surfaceVariant = Color(0xFFE2ECD9), onSurfaceVariant = Color(0xFF536B58), surfaceTint = Accent,
+    surfaceContainerLowest = Color(0xFFFCFCF4), surfaceContainerLow = Color(0xFFF7F8ED),
+    surfaceContainer = Color(0xFFF7F8ED), surfaceContainerHigh = Color(0xFFEAF0DE), surfaceContainerHighest = Color(0xFFE2ECD9),
     outline = Color(0xFF70856A), outlineVariant = Color(0xFFBDCEB3),
-    inverseSurface = Ink, inverseOnSurface = Cream, inversePrimary = Sunlight,
+    inverseSurface = Pine, inverseOnSurface = Cream, inversePrimary = Sunlight,
+)
+
+private val NightColors = darkColorScheme(
+    primary = Color(0xFFA7DAA0), onPrimary = Pine, primaryContainer = Color(0xFF294235), onPrimaryContainer = Cream,
+    secondary = Color(0xFFB6D3AB), onSecondary = Pine, secondaryContainer = Color(0xFF395341), onSecondaryContainer = Cream,
+    tertiary = Sunlight, onTertiary = Pine, background = Color(0xFF101E19), onBackground = Color(0xFFF1F5E5),
+    surface = Color(0xFF172A22), onSurface = Color(0xFFF1F5E5), surfaceVariant = Color(0xFF2B4438),
+    onSurfaceVariant = Color(0xFFB9CEBC), surfaceTint = Color(0xFF9BCCA2),
+    surfaceContainerLowest = Color(0xFF101E19), surfaceContainerLow = Color(0xFF182D23),
+    surfaceContainer = Color(0xFF1F352B), surfaceContainerHigh = Color(0xFF273E33),
+    surfaceContainerHighest = Color(0xFF344E40), outline = Color(0xFF98B29B), outlineVariant = Color(0xFF4A6856),
+    inverseSurface = Cream, inverseOnSurface = Pine, inversePrimary = Accent,
 )
 
 @Composable
-fun VelaTheme(content: @Composable () -> Unit) {
+fun VelaTheme(dark: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = MeadowColors,
+        colorScheme = if (dark) NightColors else MeadowColors,
         typography = Typography(
             bodyLarge = TextStyle(fontFamily = Typeface, fontSize = 16.sp, lineHeight = 23.sp),
             bodyMedium = TextStyle(fontFamily = Typeface, fontSize = 14.sp, lineHeight = 20.sp),
@@ -164,7 +178,7 @@ fun ActionButton(
 internal fun Modifier.selectionFrame(selected: Boolean, radius: Int = 18): Modifier {
     val outer = RoundedCornerShape(radius.dp)
     return clip(outer)
-        .border(2.dp, tint(if (selected) Accent else Color.Transparent), outer)
+        .border(2.dp, tint(if (selected) Leaf else Color.Transparent), outer)
         .padding(4.dp)
         .clip(RoundedCornerShape((radius - 4).dp))
         .background(Raised)

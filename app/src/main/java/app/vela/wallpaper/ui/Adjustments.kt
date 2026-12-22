@@ -36,8 +36,13 @@ internal fun Adjustments(
     finish: (Boolean) -> Unit,
     small: Boolean,
 ) {
+    if (tool == EditTool.EFFECTS) {
+        EffectsPanel(selection.settings, change, finish, small)
+        return
+    }
     val settings = selection.settings
     val (title, original) = when (tool) {
+        EditTool.EFFECTS -> return
         EditTool.TRIM -> "Trim loop" to settings.copy(startMs = 0L, endMs = 0L)
         EditTool.FRAME -> "Framing" to settings.copy(fit = false)
         EditTool.SPEED -> "Playback speed" to settings.copy(speed = 1f)
@@ -52,6 +57,7 @@ internal fun Adjustments(
             TextButton({ change(original) }, enabled = settings != original) { Text("Reset", fontFamily = Typeface) }
         }
         when (tool) {
+            EditTool.EFFECTS -> Unit
             EditTool.TRIM -> Trim(selection, change)
             EditTool.FRAME -> {
                 Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,7 +91,7 @@ internal fun Adjustments(
             }
             EditTool.DIM -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(R.drawable.ic_dim, tint = Accent)
+                    Glyph(R.drawable.ic_dim, tint = Leaf)
                     Slider(value = settings.dim.toFloat(), valueRange = 0f..MAX_DIM.toFloat(),
                         onValueChange = { change(settings.copy(dim = it.roundToInt())) },
                         modifier = Modifier.weight(1f).padding(horizontal = 14.dp)
@@ -134,7 +140,7 @@ private fun LookOptions(
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(look.title, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                    color = if (selected) Accent else Soft)
+                    color = if (selected) Leaf else Soft)
             }
         }
     }
@@ -197,6 +203,6 @@ private fun Time(label: String, timeMs: Long, highlight: Boolean = false) {
     Column {
         Text(label, fontSize = 13.sp, color = Soft)
         Text(durationText(timeMs, true), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
-            color = if (highlight) Accent else Ink)
+            color = if (highlight) Leaf else Ink)
     }
 }

@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -30,6 +31,8 @@ fun createVideoPlayer(
     clip: Clip,
     settings: PlaybackSettings,
     wallpaperSize: Size?,
+    targetFps: Int? = null,
+    overlays: List<Effect> = emptyList(),
     onFailure: (String) -> Unit,
 ): ExoPlayer {
     val app = context.applicationContext
@@ -48,7 +51,11 @@ fun createVideoPlayer(
     // Preserve the direct codec path for ordinary Fill. The editor applies its own
     // transform and color filter so that dragging the dim slider never restarts playback.
     val adjustColor = settings.look != Look.ORIGINAL || settings.dim != 0
-    val needsPresentation = wallpaperSize != null && (settings.fit || clip.rotation % 180 != 0 || adjustColor)
+    val sourceFps = if (clip.uri.endsWith("/raw/meadow") && clip.uri.startsWith("android.resource:")) 24f else clip.frameRate
+    val cap = targetFps?.let { it / settings.speed }
+    val limit = cap != null && (sourceFps == 0f || sourceFps > cap + .1f)
+    val needsPresentation = wallpaperSize != null &&
+        (settings.fit || clip.rotation % 180 != 0 || adjustColor || limit || overlays.isNotEmpty())
     val scaling = if (wallpaperSize != null && !needsPresentation) {
         C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
     } else {
@@ -72,15 +79,19 @@ fun createVideoPlayer(
             else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             // Letterboxing a 4K landscape source to a portrait aspect alone would specify
             // an 8K+ output height. Bound the render target to the actual surface.
-            val effects = mutableListOf<Effect>(
-                Presentation.createForWidthAndHeight(wallpaperSize.width, wallpaperSize.height, layout),
+            val effects = mutableListOf<Effect>()
+            if (limit) effects.add(
+                if (sourceFps > 0f) FrameDropEffect.createSimpleFrameDropEffect(sourceFps, cap)
+                else FrameDropEffect.createDefaultFrameDropEffect(cap)
             )
+            effects.add(Presentation.createForWidthAndHeight(wallpaperSize.width, wallpaperSize.height, layout))
             if (adjustColor) {
                 // Media3 combines both matrices in one shader. Allocate once per player.
                 val sdr = settings.look.glMatrix(settings.dim, hdr = false)
                 val hdr = settings.look.glMatrix(settings.dim, hdr = true)
                 effects.add(RgbMatrix { _, useHdr -> if (useHdr) hdr else sdr })
             }
+            effects.addAll(overlays)
             player.setVideoEffects(effects)
         }
         player.addListener(object : Player.Listener {
